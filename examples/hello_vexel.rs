@@ -20,6 +20,7 @@ fn main() -> io::Result<()> {
         })),
         on_key: None,
         on_render: None,
+        ..Default::default()
     };
     let mut button = Element::button("hello", "hello", style_button);
     button.code = Some(code_button);

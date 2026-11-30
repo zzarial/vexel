@@ -29,6 +29,9 @@ pub fn read_event() -> Option<Event> {
             MouseEventKind::Up(MouseButton::Left) => {
                 Some(Event::Click { x: m.column, y: m.row })
             }
+            MouseEventKind::Moved | MouseEventKind::Drag(_) => {
+                Some(Event::MouseMove { x: m.column, y: m.row })
+            }
             _ => None, // Down/Drag/Moved/Scroll затычка
         },
         _ => None, // Focus/Resize/Paste затычка
@@ -46,11 +49,40 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         // найти элемент клика, сфокусирвоать, вызвать on_click
         Event::Click { x, y } => {
             if let Some(target) = r.hit_test(x, y) {
-                app.focused = target;
+                if app.focused != target {
+                    let old = app.focused;
+                    call_on_unfocus(app, old);
+                    bubble_unfocus(app, old);
+
+                    call_on_focus(app, target);
+                    bubble_focus(app, target);
+                    app.focused = target;
+                }
                 call_on_click(app, target, event);
+                
+            }
+        }
+        Event::MouseMove { x, y } => {
+            if let Some(target) = r.hit_test(x, y) {
+                if app.focused != target {
+                    let old = app.focused;
+                    call_on_unfocus(app, old);
+                    bubble_unfocus(app, old);
+
+                    call_on_focus(app, target);
+                    bubble_focus(app, target);
+                    app.focused = target;
+                }
             }
         }
     }
+}
+
+fn take_focus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+    app.elements.get_mut(target)?.code.as_mut()?.on_focus.take()
+}
+fn take_unfocus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+    app.elements.get_mut(target)?.code.as_mut()?.on_unfocus.take()
 }
 
 // колбэк лежит внутри app, а вызывать его надо С app -> take на время вызова
@@ -75,5 +107,43 @@ fn call_on_click(app: &mut AppState, target: usize, event: Event) {
     cb(event, app);
     if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
         code.on_click = Some(cb);
+    }
+}
+
+fn call_on_focus(app: &mut AppState, target: usize) {
+    let Some(cb) = take_focus(app, target) else { return };
+    cb(app, target);
+    // возвращаем коллбек на место
+    if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
+        code.on_focus = Some(cb);
+    }
+}
+
+fn call_on_unfocus(app: &mut AppState, target: usize) {
+    let Some(cb) = take_unfocus(app, target) else { return };
+    cb(app, target);
+    if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
+        code.on_unfocus = Some(cb);
+    }
+}
+
+// всплытие: поднимаемся по parent и вызываем on_focus у каждого предка
+fn bubble_focus(app: &mut AppState, target: usize) {
+    let mut current = target;
+    loop {
+        let parent = app.elements[current].parent;
+        if parent == current { break; } // дошли до root
+        call_on_focus(app, parent);
+        current = parent;
+    }
+}
+
+fn bubble_unfocus(app: &mut AppState, target: usize) {
+    let mut current = target;
+    loop {
+        let parent = app.elements[current].parent;
+        if parent == current { break; }
+        call_on_unfocus(app, parent);
+        current = parent;
     }
 }

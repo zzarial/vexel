@@ -156,12 +156,26 @@ pub struct ElementCode {
     pub on_click: Option<Box<dyn Fn(Event, &mut AppState)>>,
     pub on_key: Option<Box<dyn Fn(Event, &mut AppState)>>,
     pub on_render: Option<Box<dyn Fn(&mut Element)>>,
-    
+    pub on_focus: Option<Box<dyn Fn(&mut AppState, usize)>>,
+    pub on_unfocus: Option<Box<dyn Fn(&mut AppState, usize)>>,
+}
+
+impl Default for ElementCode {
+    fn default() -> Self {
+        Self {
+            on_click: None,
+            on_key: None,
+            on_render: None,
+            on_focus: None,
+            on_unfocus: None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Event {
     Click { x: u16, y: u16 },
+    MouseMove { x: u16, y: u16 },
     Key(char),
     Enter,
     Tab,

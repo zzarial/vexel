@@ -78,6 +78,27 @@ fn button_style(x: i16, y: i16, width: u16) -> Style {
     }
 }
 
+// хелпер: навешивает on_focus и on_unfocus на контейнер — при наведении бордер подсвечивается, при уходе возвращает серый
+fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
+    let Some(index) = find_id(app, box_id) else { return };
+    let el = &mut app.elements[index];
+    el.code = Some(ElementCode {
+        on_focus: Some(Box::new(move |app: &mut AppState, _idx| {
+            let Some(i) = find_id(app, box_id) else { return };
+            if let Some(ref mut border) = app.elements[i].style.border {
+                border.color = highlight;
+            }
+        })),
+        on_unfocus: Some(Box::new(move |app: &mut AppState, _idx| {
+            let Some(i) = find_id(app, box_id) else { return };
+            if let Some(ref mut border) = app.elements[i].style.border {
+                border.color = Color::Named(NamedColor::BrightBlack);
+            }
+        })),
+        ..Default::default()
+    });
+}
+
 // ───────────── блоки экрана ─────────────
 
 fn build_title(app: &mut AppState) {
@@ -121,7 +142,7 @@ fn build_colors(app: &mut AppState) {
         y: 3,
         width: 32,
         height: 11,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::Cyan) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -191,7 +212,7 @@ fn build_rgb(app: &mut AppState) {
         y: 3,
         width: 32,
         height: 11,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::Yellow) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -285,7 +306,7 @@ fn build_controls(app: &mut AppState) {
         y: 15,
         width: 32,
         height: 13,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightGreen) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -302,8 +323,7 @@ fn build_controls(app: &mut AppState) {
                 *label = format!("count: {n}");
             }
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.cursor = find_id(app, "box_controls").expect("box_controls");
     app.push_child(counter);
@@ -322,8 +342,7 @@ fn build_controls(app: &mut AppState) {
                 set_status(app, "shown: red_target");
             }
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(toggle);
 
@@ -335,8 +354,7 @@ fn build_controls(app: &mut AppState) {
             hide_tree(app, index);
             set_status(app, "delete_element: red_target");
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(remove);
 
@@ -348,8 +366,7 @@ fn build_controls(app: &mut AppState) {
                 set_status(app, &format!("click x={x} y={y}"));
             }
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(log_click);
 
@@ -373,8 +390,7 @@ fn build_controls(app: &mut AppState) {
             }
             set_status(app, &text);
         })),
-        on_click: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(arrows);
 
@@ -382,8 +398,7 @@ fn build_controls(app: &mut AppState) {
     let mut open = Element::button("open_modal", "open modal", button_style(16, 8, 14));
     open.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| open_modal(app))),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(open);
 }
@@ -436,7 +451,7 @@ fn open_modal(app: &mut AppState) {
                 close_modal(app);
             }
         })),
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(close);
 
@@ -468,7 +483,7 @@ fn build_inputs(app: &mut AppState) {
         y: 3,
         width: 50,
         height: 19,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -500,8 +515,7 @@ fn build_inputs(app: &mut AppState) {
                 }
             }
         })),
-        on_click: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_child(input_down);
 
@@ -531,8 +545,7 @@ fn build_inputs(app: &mut AppState) {
                 }
             }
         })),
-        on_click: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_child(input_right);
 
@@ -562,8 +575,7 @@ fn build_inputs(app: &mut AppState) {
                 }
             }
         })),
-        on_click: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_child(input_both);
 
@@ -589,8 +601,7 @@ fn build_inputs(app: &mut AppState) {
                 }
             }
         })),
-        on_click: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_child(input_none);
 }
@@ -697,8 +708,7 @@ fn build_themes(app: &mut AppState) {
             app.theme = vexel::Theme::default();
             set_status(app, "theme: default");
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_child(theme_default);
 
@@ -708,8 +718,7 @@ fn build_themes(app: &mut AppState) {
             app.theme = theme_custom();
             set_status(app, "theme: custom");
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(theme_custom_btn);
 
@@ -722,8 +731,7 @@ fn build_themes(app: &mut AppState) {
             };
             set_status(app, "theme: light");
         })),
-        on_key: None,
-        on_render: None,
+        ..Default::default()
     });
     app.push_sibling(theme_light);
 }
@@ -744,6 +752,15 @@ fn main() -> io::Result<()> {
     build_inputs(&mut app);
     build_misc(&mut app);
     build_themes(&mut app);
+
+    // on_focus для контейнеров: при наведении бордер подсвечивается
+    set_box_focus(&mut app, "box_colors",   Color::Named(NamedColor::Cyan));
+    set_box_focus(&mut app, "box_rgb",      Color::Named(NamedColor::Yellow));
+    set_box_focus(&mut app, "box_styles",   Color::Named(NamedColor::White));
+    set_box_focus(&mut app, "box_controls", Color::Named(NamedColor::BrightGreen));
+    set_box_focus(&mut app, "box_inputs",   Color::Named(NamedColor::BrightBlue));
+    set_box_focus(&mut app, "box_misc",     Color::Named(NamedColor::BrightMagenta));
+    set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     app.focused = find_id(&app, "input_down").unwrap_or(0);

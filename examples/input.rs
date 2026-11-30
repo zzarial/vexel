@@ -46,6 +46,7 @@ fn main() -> io::Result<()> {
         })),
         on_render: None,
         on_click: None,
+        ..Default::default()
     });
     app.push_child(input);
 
