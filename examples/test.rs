@@ -4,8 +4,9 @@
 // Правила при пополнении:
 // 1. у каждого элемента уникальный id — ищем по id, а не по индексу,
 //    поэтому блоки можно переставлять местами
-// 2. absolute — координаты от угла экрана, relative — от контента родителя
-//    (контент = внутри рамки и padding)
+// 2. layout: relative-элементы живут в вертикальном потоке — стекаются
+//    от верха контента родителя, style.y не работает, style.x — сдвиг
+//    внутри строки; absolute — координаты от угла экрана, из потока исключён
 // 3. новый блок = отдельная build_* функция + комментарий, что именно проверяем
 // 4. элемент кладётся туда, где стоит app.cursor: перед вложением ставим cursor на родителя
 
@@ -66,13 +67,13 @@ fn set_status(app: &mut AppState, text: &str) {
     set_text(app, "status", &format!("event: {text}"));
 }
 
-// общий стиль кнопок: рамка, чтобы было видно, где кончается зона клика
-fn button_style(x: i16, y: i16, width: u16) -> Style {
+// общий стиль кнопок: рамка, чтобы было видно, где кончается зона клика.
+// y не нужен — в потоке кнопка встанет после предыдущей
+fn button_style(x: i16, width: u16) -> Style {
     Style {
         x,
-        y,
-        width,
-        height: 3,
+        width: Some(width),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }
@@ -101,16 +102,16 @@ fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
 
 // ───────────── блоки экрана ─────────────
 
+// title и status — единственные relative-дети root: живут в потоке,
+// стекаются от верха экрана (y=0 и y=1), style.y у них не указан
 fn build_title(app: &mut AppState) {
-    app.cursor = 0;
     app.push_child(Element::text(
         "title",
         "VEXEL BIG TEST | Esc: закрыть модалку / выход | клик по инпуту, потом печатай",
         Style {
             x: 1,
-            y: 0,
-            width: 118,
-            height: 1,
+            width: Some(118),
+            height: Some(1),
             color: Color::Named(NamedColor::BrightWhite),
             text_style: TextStyle::Bold,
             ..Default::default()
@@ -119,46 +120,51 @@ fn build_title(app: &mut AppState) {
 }
 
 fn build_status(app: &mut AppState) {
+    // push_child опускает cursor на новый элемент — чтобы следующая секция
+    // была соседом root, а не ребёнком title, возвращаем cursor на root
     app.cursor = 0;
     app.push_child(Element::text(
         "status",
         "event: -",
         Style {
             x: 1,
-            y: 1,
-            width: 118,
-            height: 1,
+            width: Some(118),
+            height: Some(1),
             color: Color::Named(NamedColor::BrightBlack),
             ..Default::default()
         },
     ));
 }
 
+// дальше идёт сетка секций. верхний уровень — absolute (аварийный люк:
+// колонки бок о бок потоком пока не выражаются), внутри каждого бокса
+// дети живут в потоке: стекаются от верха контента, y из стиля не берётся
+
 fn build_colors(app: &mut AppState) {
-    // контейнер с рамкой + все 16 NamedColor
+    // контейнер с рамкой + все 16 NamedColor одной колонкой
     app.cursor = 0;
     app.push_child(Element::container("box_colors", Style {
         x: 1,
         y: 3,
-        width: 32,
-        height: 11,
+        width: Some(22),
+        height: Some(19),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
-    // cursor на контейнер -> push_child кладёт текст внутрь него
+    // cursor на контейнер -> push_child кладёт текст внутрь него.
+    // дети стекаются сами: title, потом 16 цветов подряд (margin 0, плотный список)
     app.cursor = find_id(app, "box_colors").expect("box_colors");
     app.push_child(Element::text("colors_title", "NamedColor", Style {
         x: 1,
-        y: 0,
-        width: 28,
-        height: 1,
+        width: Some(15),
+        height: Some(1),
         color: Color::Named(NamedColor::BrightWhite),
         ..Default::default()
     }));
 
-    // (id, подпись, цвет) — левая колонка
-    let left = [
+    let colors = [
         ("color_black", "Black", NamedColor::Black),
         ("color_red", "Red", NamedColor::Red),
         ("color_green", "Green", NamedColor::Green),
@@ -167,21 +173,6 @@ fn build_colors(app: &mut AppState) {
         ("color_magenta", "Magenta", NamedColor::Magenta),
         ("color_cyan", "Cyan", NamedColor::Cyan),
         ("color_white", "White", NamedColor::White),
-    ];
-    for (i, (id, label, color)) in left.iter().enumerate() {
-        app.cursor = find_id(app, "box_colors").expect("box_colors");
-        app.push_child(Element::text(id, label, Style {
-            x: 1,
-            y: 1 + i as i16,
-            width: 15,
-            height: 1,
-            color: Color::Named(*color),
-            ..Default::default()
-        }));
-    }
-
-    // правая колонка — bright-версии
-    let right = [
         ("color_bright_black", "BrightBlack", NamedColor::BrightBlack),
         ("color_bright_red", "BrightRed", NamedColor::BrightRed),
         ("color_bright_green", "BrightGreen", NamedColor::BrightGreen),
@@ -191,14 +182,13 @@ fn build_colors(app: &mut AppState) {
         ("color_bright_cyan", "BrightCyan", NamedColor::BrightCyan),
         ("color_bright_white", "BrightWhite", NamedColor::BrightWhite),
     ];
-    for (i, (id, label, color)) in right.iter().enumerate() {
+    for (id, label, color) in colors {
         app.cursor = find_id(app, "box_colors").expect("box_colors");
         app.push_child(Element::text(id, label, Style {
-            x: 17,
-            y: 1 + i as i16,
-            width: 13,
-            height: 1,
-            color: Color::Named(*color),
+            x: 1,
+            width: Some(15),
+            height: Some(1),
+            color: Color::Named(color),
             ..Default::default()
         }));
     }
@@ -208,10 +198,11 @@ fn build_rgb(app: &mut AppState) {
     // truecolor: цвет символов и заливка через Rgb
     app.cursor = 0;
     app.push_child(Element::container("box_rgb", Style {
-        x: 35,
+        x: 24,
         y: 3,
-        width: 32,
-        height: 11,
+        width: Some(30),
+        height: Some(10),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -222,14 +213,13 @@ fn build_rgb(app: &mut AppState) {
         ("rgb_blue", "Rgb(80,80,255)", Rgb { r: 80, g: 80, b: 255 }),
         ("rgb_yellow", "Rgb(255,255,80)", Rgb { r: 255, g: 255, b: 80 }),
     ];
-    for (i, (id, label, rgb)) in foreground.iter().enumerate() {
+    for (id, label, rgb) in foreground {
         app.cursor = find_id(app, "box_rgb").expect("box_rgb");
         app.push_child(Element::text(id, label, Style {
             x: 1,
-            y: i as i16,
-            width: 28,
-            height: 1,
-            color: Color::Rgb(*rgb),
+            width: Some(28),
+            height: Some(1),
+            color: Color::Rgb(rgb),
             ..Default::default()
         }));
     }
@@ -239,14 +229,13 @@ fn build_rgb(app: &mut AppState) {
         ("rgb_bg_2", "background Rgb(120,0,120)", Rgb { r: 120, g: 0, b: 120 }),
         ("rgb_bg_3", "background Rgb(0,90,90)", Rgb { r: 0, g: 90, b: 90 }),
     ];
-    for (i, (id, label, rgb)) in backgrounds.iter().enumerate() {
+    for (id, label, rgb) in backgrounds {
         app.cursor = find_id(app, "box_rgb").expect("box_rgb");
         app.push_child(Element::text(id, label, Style {
             x: 1,
-            y: 4 + i as i16,
-            width: 28,
-            height: 1,
-            background: Some(Color::Rgb(*rgb)),
+            width: Some(28),
+            height: Some(1),
+            background: Some(Color::Rgb(rgb)),
             ..Default::default()
         }));
     }
@@ -255,9 +244,8 @@ fn build_rgb(app: &mut AppState) {
     app.cursor = find_id(app, "box_rgb").expect("box_rgb");
     app.push_child(Element::text("rgb_both", "white on Rgb(120,0,60)", Style {
         x: 1,
-        y: 7,
-        width: 28,
-        height: 1,
+        width: Some(28),
+        height: Some(1),
         color: Color::Named(NamedColor::BrightWhite),
         background: Some(Color::Rgb(Rgb { r: 120, g: 0, b: 60 })),
         ..Default::default()
@@ -269,9 +257,10 @@ fn build_text_styles(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container("box_styles", Style {
         x: 1,
-        y: 15,
-        width: 32,
-        height: 10,
+        y: 22,
+        width: Some(22),
+        height: Some(10),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -286,14 +275,13 @@ fn build_text_styles(app: &mut AppState) {
         ("style_italic_underline", "ItalicUnderline", TextStyle::ItalicUnderline),
         ("style_all", "BoldItalicUnderline", TextStyle::BoldItalicUnderline),
     ];
-    for (i, (id, label, text_style)) in styles.iter().enumerate() {
+    for (id, label, text_style) in styles {
         app.cursor = find_id(app, "box_styles").expect("box_styles");
         app.push_child(Element::text(id, label, Style {
             x: 1,
-            y: i as i16,
-            width: 28,
-            height: 1,
-            text_style: *text_style,
+            width: Some(20),
+            height: Some(1),
+            text_style,
             ..Default::default()
         }));
     }
@@ -302,10 +290,11 @@ fn build_text_styles(app: &mut AppState) {
 fn build_controls(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container("box_controls", Style {
-        x: 35,
-        y: 15,
-        width: 32,
-        height: 13,
+        x: 24,
+        y: 13,
+        width: Some(30),
+        height: Some(20), // 6 кнопок по 3 строки = 18 + рамка сверху и снизу
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -313,7 +302,7 @@ fn build_controls(app: &mut AppState) {
     // 1. кнопка-счётчик: on_click меняет свой же label.
     // Cell нужен потому что Fn не даёт менять захваченные переменные
     let clicks = Cell::new(0u32);
-    let mut counter = Element::button("counter", "count: 0", button_style(1, 0, 14));
+    let mut counter = Element::button("counter", "count: 0", button_style(1, 26));
     counter.code = Some(ElementCode {
         on_click: Some(Box::new(move |_, app: &mut AppState| {
             let n = clicks.get() + 1;
@@ -329,8 +318,9 @@ fn build_controls(app: &mut AppState) {
     app.push_child(counter);
 
     // остальные кнопки кладутся через push_sibling:
-    // cursor сам уезжает на предыдущего родителя, sibling попадает туда же
-    let mut toggle = Element::button("toggle", "toggle red", button_style(16, 0, 14));
+    // cursor сам уезжает на предыдущего родителя, sibling попадает туда же.
+    // в потоке каждая следующая кнопка встаёт под предыдущей
+    let mut toggle = Element::button("toggle", "toggle red", button_style(1, 26));
     toggle.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             let Some(index) = find_id(app, "red_target") else { return };
@@ -347,7 +337,7 @@ fn build_controls(app: &mut AppState) {
     app.push_sibling(toggle);
 
     // 2. delete_element: скрывает цель навсегда (вернуть может только toggle)
-    let mut remove = Element::button("remove", "remove red", button_style(1, 4, 14));
+    let mut remove = Element::button("remove", "remove red", button_style(1, 26));
     remove.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             let Some(index) = find_id(app, "red_target") else { return };
@@ -359,7 +349,7 @@ fn build_controls(app: &mut AppState) {
     app.push_sibling(remove);
 
     // 3. hit_test + координаты клика из Event::Click
-    let mut log_click = Element::button("log_click", "log click", button_style(16, 4, 14));
+    let mut log_click = Element::button("log_click", "log click", button_style(1, 26));
     log_click.code = Some(ElementCode {
         on_click: Some(Box::new(|event, app: &mut AppState| {
             if let Event::Click { x, y } = event {
@@ -371,7 +361,7 @@ fn build_controls(app: &mut AppState) {
     app.push_sibling(log_click);
 
     // 4. клавиатура: клик по кнопке -> она в фокусе -> клавиши идут в on_key
-    let mut arrows = Element::button("arrows", "up/down", button_style(1, 8, 14));
+    let mut arrows = Element::button("arrows", "up/down", button_style(1, 26));
     arrows.code = Some(ElementCode {
         on_key: Some(Box::new(|event, app: &mut AppState| {
             let text = match event {
@@ -395,7 +385,7 @@ fn build_controls(app: &mut AppState) {
     app.push_sibling(arrows);
 
     // 5. модалка: создаётся при первом открытии, дальше только show/hide
-    let mut open = Element::button("open_modal", "open modal", button_style(16, 8, 14));
+    let mut open = Element::button("open_modal", "open modal", button_style(1, 26));
     open.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| open_modal(app))),
         ..Default::default()
@@ -418,22 +408,22 @@ fn open_modal(app: &mut AppState) {
     app.push_child(Element::container("modal", Style {
         x: 40,
         y: 10,
-        width: 40,
-        height: 10,
+        width: Some(40),
+        height: Some(10),
         position: Position::Absolute,
         background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightMagenta) }),
         ..Default::default()
     }));
 
+    // внутри модалки дети в потоке: title сверху, кнопка ниже (margin отодвигает)
     app.push_child(Element::text(
         "modal_title",
         "модалка: кликается раньше фона",
         Style {
             x: 1,
-            y: 1,
-            width: 36,
-            height: 1,
+            width: Some(36),
+            height: Some(1),
             color: Color::Named(NamedColor::BrightWhite),
             background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
             text_style: TextStyle::Bold,
@@ -441,8 +431,9 @@ fn open_modal(app: &mut AppState) {
         },
     ));
 
-    let mut close = Element::button("modal_close", "close", button_style(12, 5, 16));
+    let mut close = Element::button("modal_close", "close", button_style(12, 16));
     close.style.background = Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 }));
+    close.style.margin = 2;
     close.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| close_modal(app))),
         on_key: Some(Box::new(|event, app: &mut AppState| {
@@ -479,27 +470,30 @@ fn close_modal_if_open(app: &mut AppState) -> bool {
 fn build_inputs(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container("box_inputs", Style {
-        x: 69,
+        x: 55,
         y: 3,
-        width: 50,
-        height: 19,
+        width: Some(30),
+        height: Some(18),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
     // 4 инпута = 4 режима direction_expansion, placeholder показывает режим.
-    // Печать в любой: Key дописывает символ в value, Backspace стирает
+    // margin 1 — щель между соседями в потоке. Печать в любой: Key дописывает
+    // символ в value, Backspace стирает. Инпут растёт в layout: нижние
+    // соседи уезжают вниз вместе с ним
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_down = Element::input("input_down", "direction: down", 1, Style {
         x: 1,
-        y: 0,
-        width: 18,
-        height: 3,
+        margin: 1,
+        width: Some(18),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
     if let ElementData::InputData { max_width, max_height, .. } = &mut input_down.data {
-        *max_width = 30;
+        *max_width = 26;
         *max_height = 4;
     }
     input_down.code = Some(ElementCode {
@@ -522,14 +516,14 @@ fn build_inputs(app: &mut AppState) {
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_right = Element::input("input_right", "direction: right", 2, Style {
         x: 1,
-        y: 4,
-        width: 18,
-        height: 3,
+        margin: 1,
+        width: Some(18),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
     if let ElementData::InputData { max_width, max_height, .. } = &mut input_right.data {
-        *max_width = 46;
+        *max_width = 26;
         *max_height = 6;
     }
     input_right.code = Some(ElementCode {
@@ -552,14 +546,14 @@ fn build_inputs(app: &mut AppState) {
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_both = Element::input("input_both", "direction: right + down", 3, Style {
         x: 1,
-        y: 9,
-        width: 25,
-        height: 3,
+        margin: 1,
+        width: Some(25),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
     if let ElementData::InputData { max_width, max_height, .. } = &mut input_both.data {
-        *max_width = 30;
+        *max_width = 26;
         *max_height = 4;
     }
     input_both.code = Some(ElementCode {
@@ -582,9 +576,9 @@ fn build_inputs(app: &mut AppState) {
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_none = Element::input("input_none", "direction: none", 0, Style {
         x: 1,
-        y: 14,
-        width: 17,
-        height: 3,
+        margin: 1,
+        width: Some(17),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
@@ -609,57 +603,34 @@ fn build_inputs(app: &mut AppState) {
 fn build_misc(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container("box_misc", Style {
-        x: 69,
-        y: 23,
-        width: 50,
-        height: 11,
+        x: 55,
+        y: 21,
+        width: Some(30),
+        height: Some(7),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
-    // 1. border у текста: draw_text рисует рамку вокруг строки + margin сдвигает
+    // 1. border у текста: draw_text рисует рамку вокруг строки
     app.cursor = find_id(app, "box_misc").expect("box_misc");
     app.push_child(Element::text("text_border", "text + border", Style {
         x: 1,
-        y: 0,
-        width: 22,
-        height: 3,
-        margin: 1,
+        width: Some(20),
+        height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::Magenta) }),
         ..Default::default()
     }));
 
-    // 2. padding контейнера: дети считаются от контента = рамка + padding
-    app.cursor = find_id(app, "box_misc").expect("box_misc");
-    app.push_child(Element::container("padding_box", Style {
-        x: 25,
-        y: 0,
-        width: 22,
-        height: 5,
-        padding: 2,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::Green) }),
-        ..Default::default()
-    }));
-
-    app.cursor = find_id(app, "padding_box").expect("padding_box");
-    app.push_child(Element::text("padding_text", "padding=2", Style {
-        x: 0,
-        y: 0,
-        width: 16,
-        height: 1,
-        ..Default::default()
-    }));
-
-    // 3. красная цель для кнопок toggle / remove
+    // 2. красная цель для кнопок toggle / remove
     app.cursor = find_id(app, "box_misc").expect("box_misc");
     app.push_child(Element::text(
         "red_target",
         "RED TARGET (toggle / remove)",
         Style {
             x: 1,
-            y: 6,
-            width: 46,
-            height: 3,
+            width: Some(28),
+            height: Some(3),
             color: Color::Named(NamedColor::BrightWhite),
             background: Some(Color::Named(NamedColor::Red)),
             ..Default::default()
@@ -687,10 +658,11 @@ fn theme_custom() -> vexel::Theme {
 fn build_themes(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container("box_themes", Style {
-        x: 1,
-        y: 28,
-        width: 64,
-        height: 7,
+        x: 86,
+        y: 3,
+        width: Some(34),
+        height: Some(12),
+        position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightYellow) }),
         ..Default::default()
     }));
@@ -698,11 +670,14 @@ fn build_themes(app: &mut AppState) {
     app.cursor = find_id(app, "box_themes").expect("box_themes");
     app.push_child(Element::text(
         "themes_title",
-        "темы: дефолт / кастом (палитра) / светлая",
-        Style { x: 1, y: 0, width: 60, height: 1, ..Default::default() },
+        "темы: дефолт / кастом / светлая",
+        Style { x: 1, width: Some(32), height: Some(1), ..Default::default() },
     ));
 
-    let mut theme_default = Element::button("theme_default", "default", button_style(1, 2, 13));
+    // после title курсор стоит на title — возвращаем на контейнер,
+    // иначе кнопка станет ребёнком текста и сожмётся по его высоте
+    app.cursor = find_id(app, "box_themes").expect("box_themes");
+    let mut theme_default = Element::button("theme_default", "default", button_style(1, 32));
     theme_default.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = vexel::Theme::default();
@@ -712,7 +687,7 @@ fn build_themes(app: &mut AppState) {
     });
     app.push_child(theme_default);
 
-    let mut theme_custom_btn = Element::button("theme_custom", "custom", button_style(15, 2, 13));
+    let mut theme_custom_btn = Element::button("theme_custom", "custom", button_style(1, 32));
     theme_custom_btn.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = theme_custom();
@@ -722,7 +697,7 @@ fn build_themes(app: &mut AppState) {
     });
     app.push_sibling(theme_custom_btn);
 
-    let mut theme_light = Element::button("theme_light", "light", button_style(29, 2, 13));
+    let mut theme_light = Element::button("theme_light", "light", button_style(1, 32));
     theme_light.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = vexel::Theme {

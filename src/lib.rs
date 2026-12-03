@@ -1,4 +1,5 @@
 pub mod events;
+pub mod layout;
 pub mod render;
 
 use std::collections::HashMap;
@@ -203,8 +204,8 @@ pub enum ElementData {
 pub struct Style {
     pub x: i16,
     pub y: i16,
-    pub width: u16,
-    pub height: u16,
+    pub width: Option<u16>,  // None = авто: считает measure при рендере
+    pub height: Option<u16>, // None = авто
     pub position: Position,
     pub color: Color,
     pub background: Option<Color>,
@@ -220,14 +221,14 @@ impl Default for Style {
         Self {
             x: 0,
             y: 0,
-            width: 0,
-            height: 0,
+            width: None,
+            height: None,
             position: Position::Relative,
             color: Color::WHITE,
             background: None,
             border: None,
             text_style: TextStyle::Normal,
-            padding: 0,
+            padding: 0,//внутренний
             margin: 0,
             visible: true,
         }

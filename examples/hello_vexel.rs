@@ -11,7 +11,7 @@ fn main() -> io::Result<()> {
     let mut renderer = Renderer::new();
     let mut stdout = io::stdout();
 
-    let style_button = Style { width: 20, height: 3, ..Default::default() };
+    let style_button = Style { width: Some(20), height: Some(3), ..Default::default() };
     let code_button = ElementCode {
         on_click: Some(Box::new(|_event, app: &mut AppState| {
             app.delete_element(1);

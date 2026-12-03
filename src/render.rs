@@ -1,5 +1,6 @@
 use std::io::{self, Write};
-use crate::{AppState, Element, ElementData, Position, Color, NamedColor, Theme};
+use crate::{AppState, Element, ElementData, Color, NamedColor, Theme};
+use crate::layout::{content_inset, measure_tree};
 
 use crossterm::{
     cursor::{MoveTo, Hide, Show},
@@ -63,7 +64,7 @@ pub fn diff(old: &Buffer, new: &Buffer) -> Vec<(u16, u16, Cell)> {//сравне
 }
 
 #[derive(Clone, Copy)]
-pub struct Rect {
+pub struct Rect {//прямоугольник
     pub x: u16,
     pub y: u16,
     pub w: u16,
@@ -97,20 +98,20 @@ impl Renderer {
             self.initialized = true;
         }
 
-        let (w, h) = terminal::size()?;
+        let (trm_w, trm_h) = terminal::size()?;
         //ресайз терминала. буферы несовместимы, полный сброс
-        if self.back.width != w || self.back.height != h {
+        if self.back.width != trm_w || self.back.height != trm_h {
             stdout.execute(Clear(ClearType::All))?;
-            self.back = Buffer::new(w, h);
-            self.front = Buffer::new(w, h);
+            self.back = Buffer::new(trm_w, trm_h);
+            self.front = Buffer::new(trm_w, trm_h);
         }
 
         //1 заполняем фронт буфер (без stdout)
         let theme = &app.theme;
         self.front.cells.fill(Cell { ch: ' ', fg: Color::WHITE, bg: Some(theme.background), ..Default::default() });
-        self.rects.clear(); // каждый кадр заново: дерево могло измениться
+        self.rects = measure_tree(app, trm_w, trm_h);
         let root = &app.elements[0];
-        draw_element(&mut self.front, &mut self.rects, app, root, 0, 0);
+        draw_element(&mut self.front, &mut self.rects, app, root);
 
         //2 сравнение буферов, в stdout уезжает только разница
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
@@ -168,8 +169,27 @@ impl Drop for Renderer {
     }
 }
 
-fn draw_text(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
+fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) {
+    if !el.style.visible { return; }// скрытый элемент не рисуется и в rects не попадает
+    // весь размер решён в layout: draw только читает готовый Rect
+    let r = rects[el.index];
+    match &el.data {
+        ElementData::TextData(_) => draw_text(buf, el, r, &app.theme),
+        ElementData::BoxData => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
+        ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
+        ElementData::InputData { .. } => draw_input(buf, el, r, &app.theme),
+    }
+
+    for &child_idx in &el.children {
+        draw_element(buf, rects, app, &app.elements[child_idx]);
+    }
+}
+
+fn draw_text(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::TextData(text) = &el.data else { return };
+    // нулевой размер = элементу не хватило места, рисовать нечего
+    if r.w == 0 || r.h == 0 { return; }
+    let (x, y) = (r.x, r.y);
     let (fg, bg) = (el.style.color, el.style.background);
     let bold = el.style.text_style.bold();
     let italic = el.style.text_style.italic();
@@ -177,72 +197,24 @@ fn draw_text(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
 
     // height = 0 у текста трактуем как одну строку, иначе фон пропал бы совсем
     if let Some(bg) = bg {
-        let rows = el.style.height.max(1);
+        let rows = r.h.max(1);
         for row in 0..rows {
-            for col in 0..el.style.width {
+            for col in 0..r.w {
                 buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg, bg: Some(bg), bold, italic, underline });
             }
         }
     }
     if el.style.border.is_some() {
-        draw_box(buf, el, x, y, theme);
+        draw_box_sized(buf, el, x, y, r.w, r.h, theme);
     }
 
     let inset = content_inset(el);
     let tx = x.saturating_add(inset);
     let ty = y.saturating_add(inset);
-    let max_chars = el.style.width.saturating_sub(inset.saturating_mul(2)) as usize;
+    let max_chars = r.w.saturating_sub(inset.saturating_mul(2)) as usize;
     for (i, ch) in text.chars().take(max_chars).enumerate() {
         buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
     }
-}
-
-fn draw_element(buf: &mut Buffer, rects: &mut Vec<Rect>, app: &AppState, el: &Element, parent_x: u16, parent_y: u16) {
-    let margin = el.style.margin;
-    let (x, y) = if el.style.position == Position::Relative {
-        (parent_x.saturating_add(el.style_x().saturating_add(margin)),
-         parent_y.saturating_add(el.style_y().saturating_add(margin)))
-    } else {
-        (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
-    };
-
-    if !el.style.visible { return; }// скрытый элемент не рисуется и в rects не попадает
-
-    // кэш координат элементов (rect)
-    let idx = el.index;
-    let (w, h) = match &el.data {
-        ElementData::InputData { .. } => input_needed_size(el),
-        _ => (el.style.width, el.style.height),
-    };
-    if idx >= rects.len() {
-        rects.resize(idx + 1, Rect { x: 0, y: 0, w: 0, h: 0, index: 0 });
-    }
-    rects[idx] = Rect {
-        x,
-        y,
-        w,
-        h,
-        index: el.index,
-    };
-
-    match &el.data {
-        ElementData::TextData(_) => draw_text(buf, el, x, y, &app.theme),
-        ElementData::BoxData => draw_box(buf, el, x, y, &app.theme),
-        ElementData::ButtonData { .. } => draw_button(buf, el, x, y, &app.theme),
-        ElementData::InputData { .. } => draw_input(buf, el, x, y, &app.theme),
-    }
-
-    // inset = border + padding
-    let inset = content_inset(el);//корды до рабочей зоны
-    let (cx, cy) = (x.saturating_add(inset), y.saturating_add(inset));
-    for &child_idx in &el.children {
-        draw_element(buf, rects, app, &app.elements[child_idx], cx, cy);
-    }
-}
-
-fn content_inset(el: &Element) -> u16 {
-    let border: u16 = if el.style.border.is_some() { 1 } else { 0 };
-    border.saturating_add(el.style.padding)
 }
 
 // фон ячейки: юзерский > тема
@@ -250,34 +222,32 @@ fn bg_fallback(bg: Option<Color>, theme: &Theme) -> Color {
     bg.unwrap_or(theme.background)
 }
 
-fn draw_button(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
+fn draw_button(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::ButtonData { label } = &el.data else { return };
-    draw_box(buf, el, x, y, theme);
+    draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
 
-    let (width, height) = (el.style.width, el.style.height);
-    if width == 0 || height == 0 { return; }
+    if r.w == 0 || r.h == 0 { return; }
 
     let inset = content_inset(el);
-    let (iw, ih) = (width.saturating_sub(inset.saturating_mul(2)), height.saturating_sub(inset.saturating_mul(2)));
+    let (iw, ih) = (r.w.saturating_sub(inset.saturating_mul(2)), r.h.saturating_sub(inset.saturating_mul(2)));
     if iw == 0 || ih == 0 { return; }
 
     let bold = el.style.text_style.bold();
     let italic = el.style.text_style.italic();
     let underline = el.style.text_style.underline();
     let len = label.chars().count() as u16;
-    let tx = x.saturating_add(inset).saturating_add(iw.saturating_sub(len) / 2);
-    let ty = y.saturating_add(inset).saturating_add(ih / 2);
+    let tx = r.x.saturating_add(inset).saturating_add(iw.saturating_sub(len) / 2);
+    let ty = r.y.saturating_add(inset).saturating_add(ih / 2);
     for (i, ch) in label.chars().take(iw as usize).enumerate() {
         buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg: el.style.color, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
     }
 }
 
-fn draw_input(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
-    let (width, height) = input_needed_size(el);
-    draw_box_sized(buf, el, x, y, width, height, theme);
+fn draw_input(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+    draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
 
     let inset = content_inset(el);
-    let (iw, ih) = (width.saturating_sub(inset.saturating_mul(2)), height.saturating_sub(inset.saturating_mul(2)));
+    let (iw, ih) = (r.w.saturating_sub(inset.saturating_mul(2)), r.h.saturating_sub(inset.saturating_mul(2)));
     if iw == 0 || ih == 0 { return; }
 
     if let ElementData::InputData { placeholder, value, .. } = &el.data {
@@ -291,7 +261,7 @@ fn draw_input(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
 
         let line_len = iw as usize;
         let rows = ih as usize; // сколько строк влезает внутри
-        let (tx, ty) = (x.saturating_add(inset), y.saturating_add(inset));
+        let (tx, ty) = (r.x.saturating_add(inset), r.y.saturating_add(inset));
         for (pos, ch) in text.chars().enumerate() {
             let row = pos / line_len;
             if row >= rows { break; }
@@ -299,42 +269,6 @@ fn draw_input(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
             buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
         }
     }
-}
-
-fn input_needed_size(el: &Element) -> (u16, u16) {
-    if let ElementData::InputData { placeholder, value, max_width, max_height, direction_expansion } = &el.data {
-        let text = if value.is_empty() { placeholder } else { value };
-        let width = el.style.width;
-        let height = el.style.height;
-        let inset = content_inset(el);//border + padding
-        let iw = width.saturating_sub(inset.saturating_mul(2));
-        match direction_expansion {
-            1 => {
-                let lines = text.chars().count().div_ceil(iw as usize).max(1);
-                // высота = строки текста + inset сверху и снизу, но не меньше style.height
-                (width, (lines as u16).saturating_add(inset.saturating_mul(2)).min(*max_height as u16).max(height))
-            },
-            2 => {
-                let chars = text.chars().count().max(1);
-                (((chars as u16).saturating_add(inset.saturating_mul(2))).min(*max_width as u16).max(width), height)
-            },
-            3 => {
-                let chars = text.chars().count().max(1);
-                let w = ((chars as u16).saturating_add(inset.saturating_mul(2))).min(*max_width as u16).max(width);
-                let iw_new = w.saturating_sub(inset.saturating_mul(2)).max(1);
-                let lines = text.chars().count().div_ceil(iw_new as usize).max(1);
-                (w, ((lines as u16).saturating_add(inset.saturating_mul(2))).min(*max_height as u16).max(height))
-            },
-            // 0 и всё неизвестное: растём как объявлено
-            _ => (width, height),
-        }
-    } else {
-        (el.style.width, el.style.height)
-    }
-}
-
-fn draw_box(buf: &mut Buffer, el: &Element, x: u16, y: u16, theme: &Theme) {
-    draw_box_sized(buf, el, x, y, el.style.width, el.style.height, theme);
 }
 
 fn draw_box_sized(buf: &mut Buffer, el: &Element, x: u16, y: u16, width: u16, height: u16, theme: &Theme) {
