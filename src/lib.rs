@@ -10,6 +10,8 @@ pub struct AppState {
     pub focused: usize,
     pub prev: usize,
     pub theme: Theme,
+    pub overlay: Option<usize>, // modal
+    pub dirty: bool,            // экран менялся: true -> рисуем кадр, false -> спим
 }
 
 impl AppState {
@@ -30,6 +32,8 @@ impl AppState {
             focused: root_index,
             prev: root_index,
             theme: Theme::default(),
+            overlay: None,
+            dirty: true, // первый кадр обязан отрисоваться
         }
     }
 
@@ -57,7 +61,6 @@ impl AppState {
     pub fn delete_element(&mut self, index: usize) {
         let Some(el) = self.elements.get_mut(index) else { return };
         el.style.visible = false;
-        // фокус не должен висеть на скрытом элементе
         if self.focused == index {
             self.focused = el.parent;
         }
@@ -65,12 +68,10 @@ impl AppState {
     pub fn update_element(&mut self, mut element: Element) {
         let idx = element.index;
         let Some(slot) = self.elements.get_mut(idx) else { return };
-        // дерево не переносится обновлением: у свежего Element parent=0, children пусты.
         element.parent = slot.parent;
         if element.children.is_empty() {
             element.children = std::mem::take(&mut slot.children);
         }
-        // code не клонируется (Box<dyn Fn>): прислал элемент без колбэков — оставляем старые
         if element.code.is_none() {
             element.code = slot.code.take();
         }
@@ -152,6 +153,16 @@ pub fn clone_element(el: &Element) -> Element {
     }
   }
 
+// паника при ошибке в кулбеке
+pub fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = crossterm::terminal::disable_raw_mode();
+        let _ = crossterm::execute!(std::io::stdout(), crossterm::cursor::Show);
+        default_hook(info);
+    }));
+}
+
 
 pub struct ElementCode {
     pub on_click: Option<Box<dyn Fn(Event, &mut AppState)>>,
@@ -159,6 +170,7 @@ pub struct ElementCode {
     pub on_render: Option<Box<dyn Fn(&mut Element)>>,
     pub on_focus: Option<Box<dyn Fn(&mut AppState, usize)>>,
     pub on_unfocus: Option<Box<dyn Fn(&mut AppState, usize)>>,
+    pub on_tick: Option<Box<dyn Fn(&mut AppState, usize)>>,
 }
 
 impl Default for ElementCode {
@@ -169,6 +181,7 @@ impl Default for ElementCode {
             on_render: None,
             on_focus: None,
             on_unfocus: None,
+            on_tick: None,
         }
     }
 }
@@ -207,10 +220,11 @@ pub struct Style {
     pub width: Option<u16>,  // None = авто: считает measure при рендере
     pub height: Option<u16>, // None = авто
     pub position: Position,
+    pub align: Align,
     pub color: Color,
     pub background: Option<Color>,
     pub border: Option<Border>,
-    pub text_style: TextStyle,//жирность/курсив/подчёркивание — единственный источник стилей текста
+    pub text_style: TextStyle,//жирность/курсив/подчёркивание
     pub padding: u16,//внутреннй отсуп
     pub margin: u16,//внешний отсуп
     pub visible: bool,
@@ -224,6 +238,7 @@ impl Default for Style {
             width: None,
             height: None,
             position: Position::Relative,
+            align: Align::TopLeft,
             color: Color::WHITE,
             background: None,
             border: None,
@@ -310,6 +325,17 @@ impl Color {
 pub enum Position {
     Relative,
     Absolute,
+}
+
+// выравнивание внутри доступной зоны (родителя, а для absolute root — экрана)
+#[derive(Clone, Copy, PartialEq, Default)]
+pub enum Align {
+    #[default]
+    TopLeft,
+    // по центру зоны, сдвиг из style.x/y применяется поверх.
+    // absolute центрируется по обеим осям; у relative вертикалью
+    // владеет поток, поэтому центр только по горизонтали
+    Center,
 }
 
 // таблица цветовых оверрайдов. ключа нет -> дефолт

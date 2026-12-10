@@ -148,6 +148,15 @@ impl Renderer {
         std::mem::swap(&mut self.back, &mut self.front);
         Ok(())
     }
+    // ресайз терминала: сравнить текущий размер с прошлым. дешёвый ioctl-запрос,
+    // вызывается каждый оборот цикла ДО проверки dirty
+    pub fn size_changed(&self) -> bool {
+        match terminal::size() {
+            Ok((w, h)) => self.back.width != w || self.back.height != h,
+            Err(_) => false,
+        }
+    }
+
     pub fn hit_test(&self, x: u16, y: u16) -> Option<usize> {
         let (x, y) = (x as u32, y as u32);//u32: x+w может переполнить u16
         for r in self.rects.iter().rev() {

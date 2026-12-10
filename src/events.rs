@@ -40,15 +40,29 @@ pub fn read_event() -> Option<Event> {
 
 //диспетчер: берёт событие и решает, какому элементу его отдать
 pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
+    app.dirty = true;
     match event {
         // событие идет в focus el
         Event::Key(_) | Event::Enter | Event::Tab | Event::Escape | Event::Backspace | Event::Up | Event::Down => {
             let target = app.focused;
             call_on_key(app, target, event);
         }
-        // найти элемент клика, сфокусирвоать, вызвать on_click
+        // найти элемент клика, сфокусировать, вызвать on_click
         Event::Click { x, y } => {
-            if let Some(target) = r.hit_test(x, y) {
+            let target = r.hit_test(x, y);
+
+            if let Some(overlay) = app.overlay {
+                let inside = match target {
+                    Some(t) => is_inside(app, t, overlay),
+                    None => false,
+                };
+                if !inside {
+                    close_overlay(app);
+                    return;
+                }
+            }
+
+            if let Some(target) = target {
                 if app.focused != target {
                     let old = app.focused;
                     call_on_unfocus(app, old);
@@ -59,7 +73,6 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
                     app.focused = target;
                 }
                 call_on_click(app, target, event);
-                
             }
         }
         Event::MouseMove { x, y } => {
@@ -83,6 +96,58 @@ fn take_focus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppSt
 }
 fn take_unfocus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_unfocus.take()
+}
+
+// целевой элемент лежит внутри поддерева ancestor?
+fn is_inside(app: &AppState, mut current: usize, ancestor: usize) -> bool {
+    loop {
+        if current == ancestor { return true; }
+        let parent = app.elements[current].parent;
+        if parent == current { return false; } // дошли до root — клик был мимо
+        current = parent;
+    }
+}
+
+// скрыть поддерево целиком (delete_element = visible=false)
+fn hide_subtree(app: &mut AppState, index: usize) {
+    let children = app.elements[index].children.clone();
+    app.delete_element(index);
+    for child in children {
+        hide_subtree(app, child);
+    }
+}
+
+// закрыть модалку: спрятать поддерево, снять фокус, сбросить overlay.
+// публичная: её зовут и клик снаружи, и кнопки закрытия пользователя
+pub fn close_overlay(app: &mut AppState) {
+    let Some(overlay) = app.overlay else { return };
+    app.dirty = true; // экран точно меняется: поддерево скрывается
+    let old = app.focused;
+    call_on_unfocus(app, old);
+    bubble_unfocus(app, old);
+    hide_subtree(app, overlay);
+    app.focused = 0;
+    app.overlay = None;
+}
+
+// ── тик: покадровые таймеры ──
+
+// главный цикл зовёт каждый кадр. on_tick вызывается у ВСЕХ элементов,
+// включая скрытые: таймер модалки должен уметь сбрасываться, пока она закрыта
+pub fn tick(app: &mut AppState) {
+    let len = app.elements.len();
+    for index in 0..len {
+        let Some(cb) = take_tick(app, index) else { continue };
+        cb(app, index);
+        // колбэк мог удалить элемент -> put через get_mut, не индексация
+        if let Some(code) = app.elements.get_mut(index).and_then(|e| e.code.as_mut()) {
+            code.on_tick = Some(cb);
+        }
+    }
+}
+
+fn take_tick(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+    app.elements.get_mut(target)?.code.as_mut()?.on_tick.take()
 }
 
 // колбэк лежит внутри app, а вызывать его надо С app -> take на время вызова

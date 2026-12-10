@@ -1,4 +1,4 @@
-use crate::{AppState, Element, ElementData, Position};
+use crate::{AppState, Element, ElementData, Align, Position};
 use crate::render::Rect;
 
 pub fn measure_tree(app: &AppState, trm_w: u16, trm_h: u16) -> Vec<Rect> {
@@ -32,21 +32,44 @@ pub fn measure(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
 fn walk(app: &AppState, el: &Element, px: u16, py: u16, avail_w: u16, avail_h: u16, rects: &mut Vec<Rect>) {
     if !el.style.visible { return; } // скрытый не рисуется и места в потоке не занимает
 
-    // 1 координаты
+    // 1 координаты и размер
     let margin = el.style.margin;
-    let (x, y) = if el.style.position == Position::Relative {
-        (px.saturating_add(el.style_x()), py)
+
+    // центр: сначала мерим по всей зоне (сдвига ещё нет), потом ставим
+    // так, чтобы вокруг остались равные поля. при ресайзе зона меняется ->
+    // элемент сам перецентрируется на следующем кадре
+    let (x, y, w, h) = if el.style.align == Align::Center {
+        let (w, h) = size_of(el, avail_w, avail_h);
+        // сдвиг из стиля применяется поверх центра (absolute также берёт margin)
+        let (shift_x, shift_y) = if el.style.position == Position::Absolute {
+            (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
+        } else {
+            (el.style_x(), 0)
+        };
+        let cx = px.saturating_add(avail_w.saturating_sub(w) / 2).saturating_add(shift_x);
+        // у relative вертикалью владеет поток — центрируем только по горизонтали
+        let cy = if el.style.position == Position::Absolute {
+            py.saturating_add(avail_h.saturating_sub(h) / 2)
+        } else {
+            py
+        };
+        (cx, cy.saturating_add(shift_y), w, h)
     } else {
-        (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
+        let (x, y) = if el.style.position == Position::Relative {
+            (px.saturating_add(el.style_x()), py)
+        } else {
+            (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
+        };
+
+        // шаг 2 сколько места осталось
+        let shifted_right = x.saturating_sub(px); // сколько колонок занято слева от элемента
+        let shifted_down = y.saturating_sub(py);  // сколько строк занято над элементом
+        let free_w = avail_w.saturating_sub(shifted_right);
+        let free_h = avail_h.saturating_sub(shifted_down);
+
+        let (w, h) = size_of(el, free_w, free_h);
+        (x, y, w, h)
     };
-
-    // шаг 2 сколько места осталось
-    let shifted_right = x.saturating_sub(px); // сколько колонок занято слева от элемента
-    let shifted_down = y.saturating_sub(py);  // сколько строк занято над элементом
-    let free_w = avail_w.saturating_sub(shifted_right);
-    let free_h = avail_h.saturating_sub(shifted_down);
-
-    let (w, h) = size_of(el, free_w, free_h);
 
     // шаг 4: запись
     let idx = el.index;

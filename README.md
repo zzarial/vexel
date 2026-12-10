@@ -65,3 +65,12 @@ Style
 ## Events
 
 crossterm → `Event` (Click/Key/Enter/Tab/Escape/Up/Down/Backspace) → `dispatch`. Click идёт в элемент под курсором мыши (hit_test), остальное — в `app.focused`.
+
+## Модалка (overlay)
+
+`app.overlay = Some(index)` — элемент считается модалкой: клик мимо его поддерева
+закрывает её (`events::close_overlay`: скрыть поддерево, снять фокус). Закрыть
+можно и вручную из любого колбэка. Покадровые таймеры: `events::tick(&mut app)`
+зовуётся каждый кадр главного цикла и вызывает `on_tick` у всех элементов,
+включая скрытые. Паника в колбэке не оставляет терминал сломанным
+(`vexel::install_panic_hook` в main).

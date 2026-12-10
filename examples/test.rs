@@ -21,10 +21,10 @@ use crossterm::{
     ExecutableCommand,
 };
 
-use vexel::events::{dispatch, poll_event, read_event};
+use vexel::events::{close_overlay, dispatch, poll_event, read_event, tick};
 use vexel::render::Renderer;
 use vexel::{
-    clone_element, AppState, Border, Color, Element, ElementCode, ElementData, Event, NamedColor,
+    clone_element, Align, AppState, Border, Color, Element, ElementCode, ElementData, Event, NamedColor,
     Position, Rgb, Style, TextStyle,
 };
 
@@ -398,6 +398,7 @@ fn open_modal(app: &mut AppState) {
     if let Some(index) = find_id(app, "modal") {
         set_visible_tree(app, index, true);
         app.focused = find_id(app, "modal_close").unwrap_or(0);
+        app.overlay = Some(index);// клик мимо модалки теперь её закрывает
         set_status(app, "modal: shown");
         return;
     }
@@ -405,12 +406,13 @@ fn open_modal(app: &mut AppState) {
     // absolute = координаты от угла экрана.
     // hit_test идёт с конца rects -> модалка, нарисованная последней, кликается первой
     app.cursor = 0;
+    // align: Center — модалка стоит по центру экрана и сама перецентрируется
+    // при ресайзе (layout пересчитывается, ресайз поднимает dirty)
     app.push_child(Element::container("modal", Style {
-        x: 40,
-        y: 10,
         width: Some(40),
         height: Some(10),
         position: Position::Absolute,
+        align: Align::Center,
         background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightMagenta) }),
         ..Default::default()
@@ -446,14 +448,36 @@ fn open_modal(app: &mut AppState) {
     });
     app.push_sibling(close);
 
+    // таймер: on_tick зовётся каждый кадр главного цикла (tick в main).
+    // ~5 секунд при 60 кадрах/сек, потом модалка закрывается сама
+    let elapsed = Cell::new(0u32);
+    let modal_index = find_id(app, "modal").unwrap_or(0);
+    if let Some(slot) = app.elements.get_mut(modal_index) {
+        slot.code = Some(ElementCode {
+            on_tick: Some(Box::new(move |app: &mut AppState, _idx| {
+                let Some(i) = find_id(app, "modal") else { return };
+                if !app.elements[i].style.visible {
+                    elapsed.set(0);// модалку закрыли — таймер пойдёт с нуля в следующий раз
+                    return;
+                }
+                let n = elapsed.get() + 1;
+                elapsed.set(n);
+                if n >= 3000 {
+                    close_overlay(app);
+                }
+            })),
+            ..Default::default()
+        });
+    }
+
+    // клик мимо модалки закрывает её: это делает dispatch, зная app.overlay
+    app.overlay = Some(modal_index);
     app.focused = find_id(app, "modal_close").unwrap_or(0);
     set_status(app, "modal: created");
 }
 
 fn close_modal(app: &mut AppState) {
-    let Some(index) = find_id(app, "modal") else { return };
-    set_visible_tree(app, index, false);
-    app.focused = 0;
+    close_overlay(app);
     set_status(app, "modal: closed");
 }
 
@@ -714,6 +738,7 @@ fn build_themes(app: &mut AppState) {
 // ───────────── main ─────────────
 
 fn main() -> io::Result<()> {
+    vexel::install_panic_hook();// паника не оставит сломанный терминал
     let mut app = AppState::new();
     let mut renderer = Renderer::new();
     let mut stdout = io::stdout();
@@ -738,11 +763,23 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
-    app.focused = find_id(&app, "input_down").unwrap_or(0);
+    app.focused = 0;// ВРЕМЕННО (тест перецентровки): 'm' должен дойти до root
 
-    // события → диспетчер → кадр
+    // root ловит клавиши, когда фокус на нём (после закрытия модалки):
+    // 'm' открывает модалку без мыши — клавиатурный путь протестирован
+    app.elements[0].code = Some(ElementCode {
+        on_key: Some(Box::new(|event, app: &mut AppState| {
+            if let Event::Key('m') = event {
+                open_modal(app);
+            }
+        })),
+        ..Default::default()
+    });
+
+    // события → диспетчер → кадр (только когда экран менялся)
     stdout.execute(EnableMouseCapture)?;
     loop {
+        tick(&mut app);// таймеры: on_tick сам поднимает app.dirty, если меняет экран
         if poll_event(Duration::from_millis(16)) {
             if let Some(ev) = read_event() {
                 match ev {
@@ -757,7 +794,11 @@ fn main() -> io::Result<()> {
                 }
             }
         }
-        renderer.render(&app)?;
+        // ресайз тоже должен перерисовать кадр, даже если событий не было
+        if app.dirty || renderer.size_changed() {
+            renderer.render(&app)?;
+            app.dirty = false;
+        }
     }
 
     // вернуть терминал в норму

@@ -5,10 +5,11 @@ use std::io;
 use std::time::Duration;
 use vexel::{AppState, Event, Element, Position, Style, Color, NamedColor, Rgb};
 use vexel::render::Renderer;
-use vexel::events::{poll_event, read_event, dispatch};
+use vexel::events::{poll_event, read_event, dispatch, tick};
 use crossterm::{cursor::Show, event::{EnableMouseCapture, DisableMouseCapture}, terminal::disable_raw_mode, ExecutableCommand};
 
 fn main() -> io::Result<()> {
+    vexel::install_panic_hook();// паника не оставит сломанный терминал
     let mut app = AppState::new();
     let mut renderer = Renderer::new();
     let mut stdout = io::stdout();
@@ -95,6 +96,7 @@ fn main() -> io::Result<()> {
 
     stdout.execute(EnableMouseCapture)?;
     loop {
+        tick(&mut app);// покадровые таймеры (on_tick)
         if poll_event(Duration::from_millis(16)) {
             if let Some(ev) = read_event() {
                 match ev {
@@ -103,7 +105,11 @@ fn main() -> io::Result<()> {
                 }
             }
         }
-        renderer.render(&app)?;
+        // кадр только когда экран менялся (dirty) или был ресайз
+        if app.dirty || renderer.size_changed() {
+            renderer.render(&app)?;
+            app.dirty = false;
+        }
     }
 
     disable_raw_mode()?;
