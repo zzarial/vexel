@@ -4,7 +4,7 @@ use std::time::Duration;
 use vexel::{Element, ElementCode, AppState, Style, Event, ElementData};
 use vexel::render::Renderer;
 use vexel::events::{poll_event, read_event, dispatch, tick};
-use crossterm::{cursor::Show, event::{EnableMouseCapture, DisableMouseCapture}, terminal::disable_raw_mode, ExecutableCommand};
+use crossterm::{cursor::Show, event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture}, terminal::disable_raw_mode, ExecutableCommand};
 
 fn main() -> io::Result<()> {
     vexel::install_panic_hook();// паника не оставит сломанный терминал
@@ -54,6 +54,7 @@ fn main() -> io::Result<()> {
     app.focused = app.cursor;//auto focus
 
     stdout.execute(EnableMouseCapture)?;
+    stdout.execute(EnableBracketedPaste)?; // вставка: терминал шлёт CTEvent::Paste
     loop {
         tick(&mut app);// покадровые таймеры (on_tick)
         if poll_event(Duration::from_millis(16)) {
@@ -74,5 +75,6 @@ fn main() -> io::Result<()> {
     disable_raw_mode()?;
     stdout.execute(Show)?;
     stdout.execute(DisableMouseCapture)?;
+    stdout.execute(DisableBracketedPaste)?;
     Ok(())
 }

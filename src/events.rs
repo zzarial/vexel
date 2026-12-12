@@ -16,6 +16,8 @@ pub fn read_event() -> Option<Event> {
         CTEvent::Key(key) if key.kind == KeyEventKind::Press => match key.code {
             // Ctrl/Alt — не текст (Ctrl+C не должен печатать 'c').
             // SHIFT не исключаем: с ним приходят заглавные буквы и символы
+            // Ctrl+C — копирование, ловим ДО текстового фильтра
+            KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Event::Copy),
             KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => Some(Event::Key(c)),
             KeyCode::Enter => Some(Event::Enter),
             KeyCode::Tab => Some(Event::Tab),
@@ -23,6 +25,9 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Backspace => Some(Event::Backspace),
             KeyCode::Up => Some(Event::Up),
             KeyCode::Down => Some(Event::Down),
+            // Ctrl+V как клавиша игнорируется: содержимое клипборда приложению
+            // недоступно, терминал шлёт его отдельным событием (см. Paste ниже).
+            // Включить: EnableBracketedPaste в main-цикле
             _ => None,
         },
         // --- мышь ---
@@ -33,7 +38,11 @@ pub fn read_event() -> Option<Event> {
             MouseEventKind::Moved => Some(Event::MouseMove { x: m.column, y: m.row }),
             _ => None, // Scroll и правая кнопка — затычка
         },
-        _ => None, // Focus/Resize/Paste затычка
+        // --- вставка ---
+        // bracketed paste: терминал сам передаёт СОДЕРЖИМОЕ клипборда (Ctrl+V,
+        // Shift+Insert, средняя кнопка — как в терминале принято)
+        CTEvent::Paste(text) => Some(Event::Paste(text)),
+        _ => None, // Focus/Resize затычка
     }
 }
 
@@ -74,24 +83,28 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         }
         // отпустили: что-то выделили -> копируем; нет -> это был клик
         Event::MouseUp { x, y } => {
-            let selection = match (app.anchor, app.head) {
-                (Some((ea, a)), Some((eh, b))) if ea == eh && a != b => Some((ea, a.min(b), b.max(a))),
-                _ => None,
-            };
-            match selection {
-                Some((el, start, end)) => {
-                    let Some(text) = el_text(&app.elements[el]) else { return };
-                    let copied: String = text.chars()
-                        .skip(start as usize)
-                        .take((end - start) as usize)
-                        .collect();
-                    copy_to_clipboard(&copied);
-                    // sel не сбрасываем: подсветка остаётся до Esc или следующего MouseDown
-                }
-                None => {
-                    app.anchor = None;
-                    app.head = None;
-                    do_click(app, r, x, y, Event::Click { x, y });
+            if let Some(text) = selection_text(app) {
+                copy_to_clipboard(&text);
+                // sel не сбрасываем: подсветка остаётся до Esc или следующего MouseDown
+            } else {
+                app.anchor = None;
+                app.head = None;
+                do_click(app, r, x, y, Event::Click { x, y });
+            }
+        }
+        // Ctrl+C: копировать текущее выделение (как MouseUp, но без клика)
+        Event::Copy => {
+            if let Some(text) = selection_text(app) {
+                copy_to_clipboard(&text);
+            }
+        }
+        // вставка: системная — текст дописывается в value инпута в фокусе
+        // (каретки в InputData пока нет, поэтому только в конец)
+        Event::Paste(text) => {
+            let target = app.focused;
+            if let Some(el) = app.elements.get_mut(target) {
+                if let ElementData::InputData { value, .. } = &mut el.data {
+                    value.push_str(&text);
                 }
             }
         }
@@ -142,6 +155,22 @@ fn do_click(app: &mut AppState, r: &crate::render::Renderer, x: u16, y: u16, cb_
     }
 }
 
+// текст выделения (уже с обрезанным хвостом) или None:
+// нет выделения / пустое / одни пробелы
+fn selection_text(app: &AppState) -> Option<String> {
+    let (ea, a) = app.anchor?;
+    let (eh, b) = app.head?;
+    if ea != eh || a == b { return None; }
+    let text = el_text(&app.elements[ea])?;
+    let copied: String = text.chars()
+        .skip(a.min(b) as usize)
+        .take((b.max(a) - a.min(b)) as usize)
+        .collect::<String>()
+        .trim_end()
+        .to_string();
+    if copied.is_empty() { None } else { Some(copied) }
+}
+
 // выделяемое: системный текст (TextData) и юзерский ввод (InputData).
 // рамки/кнопки/контейнеры — нет
 fn is_selectable(app: &AppState, index: usize) -> bool {
@@ -168,7 +197,7 @@ fn pos_in_element(app: &AppState, r: &crate::render::Renderer, target: usize, x:
     let col = x.saturating_sub(rect.x.saturating_add(inset)); // букв от левого края текста
     let row = y.saturating_sub(rect.y.saturating_add(inset)); // номер строки от верха текста
     let line_len = rect.w.saturating_sub(inset * 2) as usize; // букв в одной строке
-    let len = el_text(el).map_or(0, |t| t.chars().count());
+    let len = el.data.selectable_len(); // хвостовые пробелы мышь «не видит»
     (row as usize * line_len + col as usize).min(len) as u16
 }
 

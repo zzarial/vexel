@@ -16,7 +16,7 @@ use std::time::Duration;
 
 use crossterm::{
     cursor::Show,
-    event::{DisableMouseCapture, EnableMouseCapture},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     terminal::disable_raw_mode,
     ExecutableCommand,
 };
@@ -761,7 +761,7 @@ fn build_select(app: &mut AppState) {
     }));
 
     app.cursor = find_id(app, "box_select").expect("box_select");
-    app.push_child(Element::text("select_target", "текст для копирования         вторая строка", Style {
+    app.push_child(Element::text("select_target", "первая строка                 вторая строка ", Style {
         x: 1,
         margin: 1,
         width: Some(30),
@@ -816,6 +816,7 @@ fn main() -> io::Result<()> {
 
     // события → диспетчер → кадр (только когда экран менялся)
     stdout.execute(EnableMouseCapture)?;
+    stdout.execute(EnableBracketedPaste)?; // вставка: терминал шлёт CTEvent::Paste
     loop {
         tick(&mut app);// таймеры: on_tick сам поднимает app.dirty, если меняет экран
         if poll_event(Duration::from_millis(16)) {
@@ -843,5 +844,6 @@ fn main() -> io::Result<()> {
     disable_raw_mode()?;
     stdout.execute(Show)?;
     stdout.execute(DisableMouseCapture)?;
+    stdout.execute(DisableBracketedPaste)?;
     Ok(())
 }

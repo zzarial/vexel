@@ -96,11 +96,14 @@ impl AppState {
     }
 
     // диапазон выделения (старт, конец) для элемента el.
-    // якорь и голова в одном элементе; head может стоять левее якоря -> min/max
+    // якорь и голова в одном элементе; head может стоять левее якоря -> min/max.
+    // конец зажимается эффективной длиной: хвостовые пробелы не выделяются
     pub fn sel_range(&self, el: usize) -> Option<(usize, usize)> {
         match (self.anchor, self.head) {
             (Some((ea, a)), Some((eh, b))) if ea == eh && ea == el => {
-                Some((a.min(b) as usize, b.max(a) as usize))
+                let end = b.max(a) as usize;
+                let end = end.min(self.elements.get(el).map_or(0, |e| e.data.selectable_len()));
+                Some((a.min(b) as usize, end))
             }
             _ => None,
         }
@@ -204,13 +207,15 @@ impl Default for ElementCode {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub enum Event {
     Click { x: u16, y: u16 },          // совместимость: диспатч шлёт его колбэкам при клике без выделения
     MouseDown { x: u16, y: u16 },      // зажали кнопку: якорь выделения
     MouseDrag { x: u16, y: u16 },      // тянем с зажатой кнопкой: едет голова
     MouseUp { x: u16, y: u16 },        // отпустили: копирование или клик
     MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
+    Copy,                              // Ctrl+C: скопировать выделение
+    Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
     Key(char),
     Enter,
     Tab,
@@ -233,6 +238,22 @@ pub enum ElementData {
         max_height: usize,
         direction_expansion: i8, // 0 no expansion, 1 down, 2 rigth, 3 rigth + down
     },
+}
+
+impl ElementData {
+    // эффективный конец текста: индекс сразу после последнего непробельного
+    // символа. Хвостовые пробелы и пустые строки в выделение не попадают:
+    // и подсветка, и позиция мыши зажимаются этим числом
+    pub fn selectable_len(&self) -> usize {
+        let text = match self {
+            ElementData::TextData(t) | ElementData::LabelData(t) => t,
+            ElementData::InputData { value, placeholder, .. } => {
+                if value.is_empty() { placeholder } else { value }
+            }
+            _ => return 0,
+        };
+        text.trim_end().chars().count()
+    }
 }
 
 #[derive(Clone)]
