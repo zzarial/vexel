@@ -12,6 +12,8 @@ pub struct AppState {
     pub theme: Theme,
     pub overlay: Option<usize>, // modal
     pub dirty: bool,            // экран менялся: true -> рисуем кадр, false -> спим
+    pub anchor: Option<(usize, u16)>,
+    pub head: Option<(usize, u16)>,
 }
 
 impl AppState {
@@ -33,7 +35,9 @@ impl AppState {
             prev: root_index,
             theme: Theme::default(),
             overlay: None,
-            dirty: true, // первый кадр обязан отрисоваться
+            dirty: true,
+            anchor: None,
+            head: None,
         }
     }
 
@@ -90,6 +94,17 @@ impl AppState {
     pub fn back_cursor(&mut self) {
         std::mem::swap(&mut self.cursor, &mut self.prev);
     }
+
+    // диапазон выделения (старт, конец) для элемента el.
+    // якорь и голова в одном элементе; head может стоять левее якоря -> min/max
+    pub fn sel_range(&self, el: usize) -> Option<(usize, usize)> {
+        match (self.anchor, self.head) {
+            (Some((ea, a)), Some((eh, b))) if ea == eh && ea == el => {
+                Some((a.min(b) as usize, b.max(a) as usize))
+            }
+            _ => None,
+        }
+    }
 }
 
 pub struct Element {
@@ -117,6 +132,9 @@ impl Element {
   
     pub fn text(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::TextData(text.to_string()), style)
+    }
+    pub fn label(id: &str, text: &str, style: Style) -> Self {
+        Self::new(id, ElementData::LabelData(text.to_string()), style)
     }
     pub fn container(id: &str, style: Style) -> Self {
         Self::new(id, ElementData::BoxData, style)
@@ -188,8 +206,11 @@ impl Default for ElementCode {
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Event {
-    Click { x: u16, y: u16 },
-    MouseMove { x: u16, y: u16 },
+    Click { x: u16, y: u16 },          // совместимость: диспатч шлёт его колбэкам при клике без выделения
+    MouseDown { x: u16, y: u16 },      // зажали кнопку: якорь выделения
+    MouseDrag { x: u16, y: u16 },      // тянем с зажатой кнопкой: едет голова
+    MouseUp { x: u16, y: u16 },        // отпустили: копирование или клик
+    MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
     Key(char),
     Enter,
     Tab,
@@ -203,6 +224,7 @@ pub enum Event {
 pub enum ElementData {
     BoxData,
     TextData(String),
+    LabelData(String),
     ButtonData { label: String },
     InputData {
         placeholder: String,
@@ -344,6 +366,7 @@ pub type Palette = HashMap<NamedColor, Color>;
 pub struct Theme {
     pub background: Color,       // фон всего приложения
     pub palette: Palette,        // юзер переопределяет значения NamedColor
+    pub selection_bg: Color,     // фон выделенного текста
 }
 
 impl Default for Theme {
@@ -351,6 +374,7 @@ impl Default for Theme {
         Self {
             background: Color::BLACK,
             palette: Palette::new(),
+            selection_bg: Color::Rgb(Rgb { r: 45, g: 90, b: 150 }),
         }
     }
 }

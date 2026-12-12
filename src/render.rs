@@ -157,6 +157,11 @@ impl Renderer {
         }
     }
 
+    // Rect элемента по индексу (нужен выделению: перевод мыши в позицию символа)
+    pub fn rect_of(&self, index: usize) -> Option<Rect> {
+        self.rects.get(index).copied()
+    }
+
     pub fn hit_test(&self, x: u16, y: u16) -> Option<usize> {
         let (x, y) = (x as u32, y as u32);//u32: x+w может переполнить u16
         for r in self.rects.iter().rev() {
@@ -183,10 +188,11 @@ fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) 
     // весь размер решён в layout: draw только читает готовый Rect
     let r = rects[el.index];
     match &el.data {
-        ElementData::TextData(_) => draw_text(buf, el, r, &app.theme),
+        ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
+        ElementData::TextData(_) => draw_text(buf, app, el, r),
         ElementData::BoxData => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
         ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
-        ElementData::InputData { .. } => draw_input(buf, el, r, &app.theme),
+        ElementData::InputData { .. } => draw_input(buf, app, el, r),
     }
 
     for &child_idx in &el.children {
@@ -194,8 +200,21 @@ fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) 
     }
 }
 
-fn draw_text(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+// буква внутри выделенного диапазона? правая граница не входит:
+// якорь == голова (просто клик) -> выделение пустое
+fn is_selected(pos: usize, sel: Option<(usize, usize)>) -> bool {
+    matches!(sel, Some((start, end)) if start <= pos && pos < end)
+}
+
+fn draw_text(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
     let ElementData::TextData(text) = &el.data else { return };
+    draw_text_common(buf, el, text, r, &app.theme, app.sel_range(el.index));
+}
+fn draw_label(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+    let ElementData::LabelData(text) = &el.data else { return };
+    draw_text_common(buf, el, text, r, theme, None); // служебный: не выделяется
+}
+fn draw_text_common(buf: &mut Buffer, el: &Element, text: &str, r: Rect, theme: &Theme, sel: Option<(usize, usize)>) {
     // нулевой размер = элементу не хватило места, рисовать нечего
     if r.w == 0 || r.h == 0 { return; }
     let (x, y) = (r.x, r.y);
@@ -220,13 +239,24 @@ fn draw_text(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     let inset = content_inset(el);
     let tx = x.saturating_add(inset);
     let ty = y.saturating_add(inset);
-    let max_chars = r.w.saturating_sub(inset.saturating_mul(2)) as usize;
-    for (i, ch) in text.chars().take(max_chars).enumerate() {
-        buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
+    // перенос строк: как в draw_input. pos = row * line_len + col —
+    // та же формула, что и в pos_in_element, так что выделение совпадает с мышью
+    let line_len = r.w.saturating_sub(inset.saturating_mul(2)).max(1) as usize;
+    let rows = r.h.saturating_sub(inset.saturating_mul(2)).max(1) as usize;
+    for (pos, ch) in text.chars().enumerate() {
+        let row = pos / line_len;
+        if row >= rows { break; } // не влезло в высоту — обрезаем
+        let col = pos % line_len;
+        // фон ячейки: выделение > юзерский фон > тема
+        let bg = if is_selected(pos, sel) {
+            theme.selection_bg
+        } else {
+            bg_fallback(el.style.background, theme)
+        };
+        buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
     }
 }
 
-// фон ячейки: юзерский > тема
 fn bg_fallback(bg: Option<Color>, theme: &Theme) -> Color {
     bg.unwrap_or(theme.background)
 }
@@ -252,7 +282,8 @@ fn draw_button(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     }
 }
 
-fn draw_input(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
+    let theme = &app.theme;
     draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
 
     let inset = content_inset(el);
@@ -268,6 +299,7 @@ fn draw_input(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
         let italic = el.style.text_style.italic();
         let underline = el.style.text_style.underline();
 
+        let sel = app.sel_range(el.index);
         let line_len = iw as usize;
         let rows = ih as usize; // сколько строк влезает внутри
         let (tx, ty) = (r.x.saturating_add(inset), r.y.saturating_add(inset));
@@ -275,7 +307,13 @@ fn draw_input(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
             let row = pos / line_len;
             if row >= rows { break; }
             let col = pos % line_len;
-            buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
+            // фон ячейки: выделение > юзерский фон > тема
+            let bg = if is_selected(pos, sel) {
+                theme.selection_bg
+            } else {
+                bg_fallback(el.style.background, theme)
+            };
+            buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
         }
     }
 }

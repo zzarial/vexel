@@ -675,6 +675,7 @@ fn theme_custom() -> vexel::Theme {
     vexel::Theme {
         background: Color::Rgb(Rgb { r: 18, g: 20, b: 28 }),
         palette,
+        ..Default::default()
     }
 }
 
@@ -735,6 +736,41 @@ fn build_themes(app: &mut AppState) {
     app.push_sibling(theme_light);
 }
 
+// выделение текста: тяни мышью по контентному тексту — фон подсвечивается,
+// отпускание кнопки копирует в клипборд (OSC 52). У LabelData выделения нет:
+// потяни по серой строке — ничего не выделится и не скопируется
+fn build_select(app: &mut AppState) {
+    app.cursor = 0;
+    app.push_child(Element::container("box_select", Style {
+        x: 86,
+        y: 15,
+        width: Some(34),
+        height: Some(10),
+        position: Position::Absolute,
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightGreen) }),
+        ..Default::default()
+    }));
+
+    app.cursor = find_id(app, "box_select").expect("box_select");
+    app.push_child(Element::label("select_hint", "служебный текст", Style {
+        x: 1,
+        width: Some(28),
+        height: Some(1),
+        color: Color::Named(NamedColor::BrightBlack),
+        ..Default::default()
+    }));
+
+    app.cursor = find_id(app, "box_select").expect("box_select");
+    app.push_child(Element::text("select_target", "текст для копирования         вторая строка", Style {
+        x: 1,
+        margin: 1,
+        width: Some(30),
+        height: Some(4), // строки текста с переносом + 2 на рамку
+        color: Color::Named(NamedColor::BrightWhite),
+        ..Default::default()
+    }));
+}
+
 // ───────────── main ─────────────
 
 fn main() -> io::Result<()> {
@@ -752,6 +788,7 @@ fn main() -> io::Result<()> {
     build_inputs(&mut app);
     build_misc(&mut app);
     build_themes(&mut app);
+    build_select(&mut app);
 
     // on_focus для контейнеров: при наведении бордер подсвечивается
     set_box_focus(&mut app, "box_colors",   Color::Named(NamedColor::Cyan));
@@ -763,7 +800,8 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
-    app.focused = 0;// ВРЕМЕННО (тест перецентровки): 'm' должен дойти до root
+    // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
+    app.focused = find_id(&app, "input_down").unwrap_or(0);
 
     // root ловит клавиши, когда фокус на нём (после закрытия модалки):
     // 'm' открывает модалку без мыши — клавиатурный путь протестирован
