@@ -21,7 +21,7 @@ impl AppState {
         let root = Element {
             id: "root".to_string(),
             index: 0,
-            data: ElementData::BoxData,
+            data: ElementData::BoxData { is_rounded: false },
             style: Style::default(),
             children: Vec::new(),
             parent: 0,
@@ -140,7 +140,11 @@ impl Element {
         Self::new(id, ElementData::LabelData(text.to_string()), style)
     }
     pub fn container(id: &str, style: Style) -> Self {
-        Self::new(id, ElementData::BoxData, style)
+        Self::new(id, ElementData::BoxData { is_rounded: false }, style)
+    }
+    // большой контейнер со скруглёнными углами ╭╮╰╯
+    pub fn container_rounded(id: &str, style: Style) -> Self {
+        Self::new(id, ElementData::BoxData { is_rounded: true }, style)
     }
     pub fn button(id: &str, label: &str, style: Style) -> Self {
         Self::new(id, ElementData::ButtonData { label: label.to_string() }, style)
@@ -227,7 +231,7 @@ pub enum Event {
 
 #[derive(Clone)]
 pub enum ElementData {
-    BoxData,
+    BoxData { is_rounded: bool },
     TextData(String),
     LabelData(String),
     ButtonData { label: String },

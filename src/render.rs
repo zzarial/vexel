@@ -190,7 +190,7 @@ fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) 
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
         ElementData::TextData(_) => draw_text(buf, app, el, r),
-        ElementData::BoxData => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
+        ElementData::BoxData { is_rounded: _ } => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
         ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
         ElementData::InputData { .. } => draw_input(buf, app, el, r),
     }
@@ -359,11 +359,22 @@ fn draw_box_sized(buf: &mut Buffer, el: &Element, x: u16, y: u16, width: u16, he
     for row in 1..height - 1 {
         buf.set(x, y.saturating_add(row), Cell { ch: '│', ..border_cell });
         buf.set(right, y.saturating_add(row), Cell { ch: '│', ..border_cell });
+    } 
+    // углы: BoxData может попросить скругление. Кнопки и текст с рамкой —
+    // не BoxData, поэтому matches!, а не let-else: ранний return убил бы
+    // им углы совсем
+    let rounded = matches!(&el.data, ElementData::BoxData { is_rounded: true });
+    if rounded {
+        buf.set(x, y, Cell { ch: '╭', ..border_cell });
+        buf.set(right, y, Cell { ch: '╮', ..border_cell });
+        buf.set(x, bottom, Cell { ch: '╰', ..border_cell });
+        buf.set(right, bottom, Cell { ch: '╯', ..border_cell });
+    } else {
+        buf.set(x, y, Cell { ch: '┌', ..border_cell });
+        buf.set(right, y, Cell { ch: '┐', ..border_cell });
+        buf.set(x, bottom, Cell { ch: '└', ..border_cell });
+        buf.set(right, bottom, Cell { ch: '┘', ..border_cell });
     }
-    buf.set(x, y, Cell { ch: '┌', ..border_cell });
-    buf.set(right, y, Cell { ch: '┐', ..border_cell });
-    buf.set(x, bottom, Cell { ch: '└', ..border_cell });
-    buf.set(right, bottom, Cell { ch: '┘', ..border_cell });
 }
 
 //named через тему: юзерская палитра перекрывает дефолт. Rgb идёт как есть

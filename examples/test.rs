@@ -143,7 +143,7 @@ fn build_status(app: &mut AppState) {
 fn build_colors(app: &mut AppState) {
     // контейнер с рамкой + все 16 NamedColor одной колонкой
     app.cursor = 0;
-    app.push_child(Element::container("box_colors", Style {
+    app.push_child(Element::container_rounded("box_colors", Style {
         x: 1,
         y: 3,
         width: Some(22),
@@ -197,7 +197,7 @@ fn build_colors(app: &mut AppState) {
 fn build_rgb(app: &mut AppState) {
     // truecolor: цвет символов и заливка через Rgb
     app.cursor = 0;
-    app.push_child(Element::container("box_rgb", Style {
+    app.push_child(Element::container_rounded("box_rgb", Style {
         x: 24,
         y: 3,
         width: Some(30),
@@ -255,7 +255,7 @@ fn build_rgb(app: &mut AppState) {
 fn build_text_styles(app: &mut AppState) {
     // все 8 комбинаций TextStyle (3 флага = 2^3)
     app.cursor = 0;
-    app.push_child(Element::container("box_styles", Style {
+    app.push_child(Element::container_rounded("box_styles", Style {
         x: 1,
         y: 22,
         width: Some(22),
@@ -289,7 +289,7 @@ fn build_text_styles(app: &mut AppState) {
 
 fn build_controls(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container("box_controls", Style {
+    app.push_child(Element::container_rounded("box_controls", Style {
         x: 24,
         y: 13,
         width: Some(30),
@@ -408,7 +408,7 @@ fn open_modal(app: &mut AppState) {
     app.cursor = 0;
     // align: Center — модалка стоит по центру экрана и сама перецентрируется
     // при ресайзе (layout пересчитывается, ресайз поднимает dirty)
-    app.push_child(Element::container("modal", Style {
+    app.push_child(Element::container_rounded("modal", Style {
         width: Some(40),
         height: Some(10),
         position: Position::Absolute,
@@ -493,7 +493,7 @@ fn close_modal_if_open(app: &mut AppState) -> bool {
 
 fn build_inputs(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container("box_inputs", Style {
+    app.push_child(Element::container_rounded("box_inputs", Style {
         x: 55,
         y: 3,
         width: Some(30),
@@ -626,7 +626,7 @@ fn build_inputs(app: &mut AppState) {
 
 fn build_misc(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container("box_misc", Style {
+    app.push_child(Element::container_rounded("box_misc", Style {
         x: 55,
         y: 21,
         width: Some(30),
@@ -682,7 +682,7 @@ fn theme_custom() -> vexel::Theme {
 // блок-свитч тем: кнопки, каждая ставит свою тему в app.theme
 fn build_themes(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container("box_themes", Style {
+    app.push_child(Element::container_rounded("box_themes", Style {
         x: 86,
         y: 3,
         width: Some(34),
@@ -741,13 +741,13 @@ fn build_themes(app: &mut AppState) {
 // потяни по серой строке — ничего не выделится и не скопируется
 fn build_select(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container("box_select", Style {
+    app.push_child(Element::container_rounded("box_select", Style {
         x: 86,
         y: 15,
         width: Some(34),
         height: Some(10),
         position: Position::Absolute,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightGreen) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -798,6 +798,7 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_inputs",   Color::Named(NamedColor::BrightBlue));
     set_box_focus(&mut app, "box_misc",     Color::Named(NamedColor::BrightMagenta));
     set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
+    set_box_focus(&mut app, "box_select",   Color::Named(NamedColor::BrightGreen));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
