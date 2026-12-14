@@ -110,7 +110,7 @@ pub(crate) fn content_inset(el: &Element) -> u16 {
 }
 
 fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
-    let ElementData::InputData { placeholder, value, max_width, max_height, direction_expansion } = &el.data else {
+    let ElementData::InputData { placeholder, value, max_width, max_height, direction_expansion, .. } = &el.data else {
         return measure(el, avail_w, avail_h);
     };
 

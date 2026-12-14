@@ -290,10 +290,15 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
     let (iw, ih) = (r.w.saturating_sub(inset.saturating_mul(2)), r.h.saturating_sub(inset.saturating_mul(2)));
     if iw == 0 || ih == 0 { return; }
 
-    if let ElementData::InputData { placeholder, value, .. } = &el.data {
-        // value непустой ? показываем value : показываем placeholder
+    if let ElementData::InputData { placeholder, value, caret, caret_mode, .. } = &el.data {
+        // value непустой ? показываем value : показываем placeholder.
+        // режим 3: пустое поле не заливаем placeholder'ом — только каретка
         let empty = value.is_empty();
-        let text = if empty { placeholder } else { value };
+        let text: &str = if empty {
+            if placeholder.len() == 0 { "" } else { placeholder }
+        } else {
+            value
+        };
         let fg = if empty { Color::Named(NamedColor::Muted) } else { el.style.color };
         let bold = el.style.text_style.bold();
         let italic = el.style.text_style.italic();
@@ -314,6 +319,26 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
                 bg_fallback(el.style.background, theme)
             };
             buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
+        }
+
+        // каретка: инверсия ячейки под курсором (фон = цвет текста, символ = цвет
+        // фона); за концом текста — блочный пробел. рисуется каждый кадр:
+        // рендер пересобирает буфер целиком
+        if *caret_mode != 2 && app.focused == el.index {
+            let c = (*caret).min(text.chars().count());
+            let (row, col) = (c / line_len, c % line_len);
+            if row < rows {
+                buf.set(
+                    tx.saturating_add(col as u16),
+                    ty.saturating_add(row as u16),
+                    Cell {
+                        ch: text.chars().nth(c).unwrap_or(' '), // за концом — блок-пробел
+                        fg: bg_fallback(el.style.background, theme),
+                        bg: Some(el.style.color),
+                        bold, italic, underline,
+                    },
+                );
+            }
         }
     }
 }

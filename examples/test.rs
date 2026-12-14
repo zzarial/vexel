@@ -503,10 +503,14 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // 4 инпута = 4 режима direction_expansion, placeholder показывает режим.
-    // margin 1 — щель между соседями в потоке. Печать в любой: Key дописывает
-    // символ в value, Backspace стирает. Инпут растёт в layout: нижние
-    // соседи уезжают вниз вместе с ним
+    // 4 инпута = 4 режима direction_expansion + 4 сценария caret_mode:
+    // down   = 1 каретка при фокусе (дефолт)
+    // right  = 2 каретка выключена (печатается без курсора)
+    // both   = 3 пустое поле без placeholder — видна только каретка
+    // none   = 4 резерв под динамическую каретку (сейчас как 1)
+    // margin 1 — щель между соседями в потоке. Редактирование СИСТЕМНОЕ:
+    // dispatch сам печатает/стирает в каретку (input_edit), колбэк не нужен.
+    // Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_down = Element::input("input_down", "direction: down", 1, Style {
         x: 1,
@@ -516,25 +520,11 @@ fn build_inputs(app: &mut AppState) {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
-    if let ElementData::InputData { max_width, max_height, .. } = &mut input_down.data {
+    if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_down.data {
+        *caret_mode = 1;
         *max_width = 26;
         *max_height = 4;
     }
-    input_down.code = Some(ElementCode {
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            let Some(index) = find_id(app, "input_down") else { return };
-            if let ElementData::InputData { value, .. } = &mut app.elements[index].data {
-                match event {
-                    Event::Key(c) => value.push(c),
-                    Event::Backspace => {
-                        value.pop();
-                    }
-                    _ => {}
-                }
-            }
-        })),
-        ..Default::default()
-    });
     app.push_child(input_down);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -546,29 +536,15 @@ fn build_inputs(app: &mut AppState) {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
-    if let ElementData::InputData { max_width, max_height, .. } = &mut input_right.data {
+    if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_right.data {
+        *caret_mode = 2;
         *max_width = 26;
         *max_height = 6;
     }
-    input_right.code = Some(ElementCode {
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            let Some(index) = find_id(app, "input_right") else { return };
-            if let ElementData::InputData { value, .. } = &mut app.elements[index].data {
-                match event {
-                    Event::Key(c) => value.push(c),
-                    Event::Backspace => {
-                        value.pop();
-                    }
-                    _ => {}
-                }
-            }
-        })),
-        ..Default::default()
-    });
     app.push_child(input_right);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
-    let mut input_both = Element::input("input_both", "direction: right + down", 3, Style {
+    let mut input_both = Element::input("input_both", "", 3, Style {
         x: 1,
         margin: 1,
         width: Some(25),
@@ -576,25 +552,11 @@ fn build_inputs(app: &mut AppState) {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
-    if let ElementData::InputData { max_width, max_height, .. } = &mut input_both.data {
+    if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_both.data {
+        *caret_mode = 3;
         *max_width = 26;
         *max_height = 4;
     }
-    input_both.code = Some(ElementCode {
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            let Some(index) = find_id(app, "input_both") else { return };
-            if let ElementData::InputData { value, .. } = &mut app.elements[index].data {
-                match event {
-                    Event::Key(c) => value.push(c),
-                    Event::Backspace => {
-                        value.pop();
-                    }
-                    _ => {}
-                }
-            }
-        })),
-        ..Default::default()
-    });
     app.push_child(input_both);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -606,21 +568,9 @@ fn build_inputs(app: &mut AppState) {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlue) }),
         ..Default::default()
     });
-    input_none.code = Some(ElementCode {
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            let Some(index) = find_id(app, "input_none") else { return };
-            if let ElementData::InputData { value, .. } = &mut app.elements[index].data {
-                match event {
-                    Event::Key(c) => value.push(c),
-                    Event::Backspace => {
-                        value.pop();
-                    }
-                    _ => {}
-                }
-            }
-        })),
-        ..Default::default()
-    });
+    if let ElementData::InputData { caret_mode, .. } = &mut input_none.data {
+        *caret_mode = 4;
+    }
     app.push_child(input_none);
 }
 

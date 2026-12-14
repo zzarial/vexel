@@ -153,6 +153,8 @@ impl Element {
         Self::new(id, ElementData::InputData {
             placeholder: placeholder.to_string(),
             value: String::new(),
+            caret: 0,
+            caret_mode: 1,
             max_width: 10,
             max_height: 4,
             direction_expansion: expansion as i8,
@@ -220,6 +222,9 @@ pub enum Event {
     MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
     Copy,                              // Ctrl+C: скопировать выделение
     Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
+    Left,                              // каретка влево
+    Right,                             // каретка вправо
+    Delete,                            // удалить символ ПОД кареткой
     Key(char),
     Enter,
     Tab,
@@ -238,6 +243,9 @@ pub enum ElementData {
     InputData {
         placeholder: String,
         value: String,
+        caret: usize,       // позиция курсора в символах value
+        caret_mode: usize,  // 1 выключена | 2 включена, при фокусе не показываем каретку |
+                            // 3 зависит от фокуса окна  динамическая
         max_width: usize,
         max_height: usize,
         direction_expansion: i8, // 0 no expansion, 1 down, 2 rigth, 3 rigth + down
@@ -245,6 +253,62 @@ pub enum ElementData {
 }
 
 impl ElementData {
+    // ── системное редактирование инпута. каретка = caret, позиция в СИМВОЛАХ
+    // (не байтах: кириллица — 2 байта). Всё работает только на InputData,
+    // на остальных типах тихий no-op ──
+
+    // вставить символ в позицию каретки
+    pub fn input_insert(&mut self, ch: char) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        let c = (*caret).min(value.chars().count());
+        let mut chars: Vec<char> = value.chars().collect();
+        chars.insert(c, ch);
+        *value = chars.into_iter().collect();
+        *caret = c + 1;
+    }
+
+    // стереть символ ПЕРЕД кареткой
+    pub fn input_backspace(&mut self) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        let c = (*caret).min(value.chars().count());
+        if c == 0 { return; }
+        let mut chars: Vec<char> = value.chars().collect();
+        chars.remove(c - 1);
+        *value = chars.into_iter().collect();
+        *caret = c - 1;
+    }
+
+    // стереть символ ПОД кареткой (как Forward Delete)
+    pub fn input_delete(&mut self) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        let c = (*caret).min(value.chars().count());
+        let mut chars: Vec<char> = value.chars().collect();
+        if c < chars.len() { chars.remove(c); }
+        *value = chars.into_iter().collect();
+    }
+
+    pub fn input_caret_left(&mut self) {
+        let ElementData::InputData { caret, .. } = self else { return };
+        *caret = caret.saturating_sub(1); // caret: &mut usize, метод сам дернет
+    }
+    pub fn input_caret_right(&mut self) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        *caret = (*caret + 1).min(value.chars().count());
+    }
+
+    // вставить текст в позицию каретки (paste, скрипты, всё что угодно)
+    pub fn input_paste(&mut self, text: &str) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        let c = (*caret).min(value.chars().count());
+        let mut chars: Vec<char> = value.chars().collect();
+        let n = text.chars().count();
+        for (i, ch) in text.chars().enumerate() {
+            chars.insert(c + i, ch);
+        }
+        *value = chars.into_iter().collect();
+        *caret = c + n;
+    }
+
     // эффективный конец текста: индекс сразу после последнего непробельного
     // символа. Хвостовые пробелы и пустые строки в выделение не попадают:
     // и подсветка, и позиция мыши зажимаются этим числом

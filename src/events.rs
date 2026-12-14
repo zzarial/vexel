@@ -25,6 +25,9 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Backspace => Some(Event::Backspace),
             KeyCode::Up => Some(Event::Up),
             KeyCode::Down => Some(Event::Down),
+            KeyCode::Left => Some(Event::Left),    // каретка
+            KeyCode::Right => Some(Event::Right),
+            KeyCode::Delete => Some(Event::Delete),
             // Ctrl+V как клавиша игнорируется: содержимое клипборда приложению
             // недоступно, терминал шлёт его отдельным событием (см. Paste ниже).
             // Включить: EnableBracketedPaste в main-цикле
@@ -55,8 +58,17 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         app.head = None;
     }
     match event {
-        // событие идет в focus el
-        Event::Key(_) | Event::Enter | Event::Tab | Event::Escape | Event::Backspace | Event::Up | Event::Down => {
+        // клавиши редактирования: на инпуте в фокусе система правит value сама
+        // (каретка + печатание), on_key такое событие НЕ получает.
+        // Не инпут -> проваливается в on_key как раньше
+        Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right => {
+            let target = app.focused;
+            if !input_edit(app, target, &event) {
+                call_on_key(app, target, event);
+            }
+        }
+        // остальная клавиатура — всегда в on_key фокуса
+        Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down => {
             let target = app.focused;
             call_on_key(app, target, event);
         }
@@ -98,14 +110,11 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
                 copy_to_clipboard(&text);
             }
         }
-        // вставка: системная — текст дописывается в value инпута в фокусе
-        // (каретки в InputData пока нет, поэтому только в конец)
+        // вставка: системная — текст в позицию каретки инпута в фокусе
         Event::Paste(text) => {
             let target = app.focused;
             if let Some(el) = app.elements.get_mut(target) {
-                if let ElementData::InputData { value, .. } = &mut el.data {
-                    value.push_str(&text);
-                }
+                el.data.input_paste(&text);
             }
         }
         Event::MouseMove { x, y } => {
@@ -153,6 +162,22 @@ fn do_click(app: &mut AppState, r: &crate::render::Renderer, x: u16, y: u16, cb_
         }
         call_on_click(app, target, cb_event);
     }
+}
+
+// системное редактирование инпута в фокусе: печатание, backspace, delete,
+// стрелки-каретка. true = событие съедено системой (on_key его не видит)
+fn input_edit(app: &mut AppState, target: usize, event: &Event) -> bool {
+    let Some(el) = app.elements.get_mut(target) else { return false };
+    if !matches!(el.data, ElementData::InputData { .. }) { return false; }
+    match event {
+        Event::Key(c)      => el.data.input_insert(*c),
+        Event::Backspace   => el.data.input_backspace(),
+        Event::Delete      => el.data.input_delete(),
+        Event::Left        => el.data.input_caret_left(),
+        Event::Right       => el.data.input_caret_right(),
+        _ => return false,
+    }
+    true
 }
 
 // текст выделения (уже с обрезанным хвостом) или None:
