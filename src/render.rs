@@ -193,6 +193,7 @@ fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) 
         ElementData::BoxData { is_rounded: _ } => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
         ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
         ElementData::InputData { .. } => draw_input(buf, app, el, r),
+        ElementData::ListData { .. } => draw_list(buf, el, r, &app.theme),
     }
 
     for &child_idx in &el.children {
@@ -261,6 +262,35 @@ fn bg_fallback(bg: Option<Color>, theme: &Theme) -> Color {
     bg.unwrap_or(theme.background)
 }
 
+// список: элемент = строка. полоса выделения — на ВСЮ ширину (от x элемента
+// до x + width), цвет из theme.selection_bg; у выбранного маркер ▪,
+// у остальных отступ той же ширины, чтобы текст стоял ровной колонкой
+fn draw_list(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+    let ElementData::ListData { items, selected } = &el.data else { return };
+    if r.w == 0 || r.h == 0 { return; }
+    let fg = el.style.color;
+    let bold = el.style.text_style.bold();
+    let italic = el.style.text_style.italic();
+    let underline = el.style.text_style.underline();
+    for (i, item) in items.iter().enumerate() {
+        if i as u16 >= r.h { break; } // не влезло в высоту — обрезаем
+        let y = r.y.saturating_add(i as u16);
+        let is_sel = i == *selected;
+        // полоса на всю ширину строки
+        let row_bg = if is_sel { theme.selection_bg } else { bg_fallback(el.style.background, theme) };
+        for col in 0..r.w {
+            buf.set(r.x.saturating_add(col), y, Cell { ch: ' ', fg, bg: Some(row_bg), bold, italic, underline });
+        }
+        // текст: паддинг 1 колонка от края полосы, обрезка по ширине
+        let prefix = if is_sel { "▪ " } else { "  " };
+        for (n, ch) in format!("{prefix}{item}").chars().enumerate() {
+            let col = n as u16 + 1;
+            if col >= r.w.saturating_sub(1) { break; }
+            buf.set(r.x.saturating_add(col), y, Cell { ch, fg, bg: Some(row_bg), bold, italic, underline });
+        }
+    }
+}
+
 fn draw_button(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::ButtonData { label } = &el.data else { return };
     draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
@@ -324,7 +354,7 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
         // каретка: инверсия ячейки под курсором (фон = цвет текста, символ = цвет
         // фона); за концом текста — блочный пробел. рисуется каждый кадр:
         // рендер пересобирает буфер целиком
-        if *caret_mode != 2 && app.focused == el.index {
+        if *caret_mode != 1 && app.focused == el.index {
             let c = (*caret).min(text.chars().count());
             let (row, col) = (c / line_len, c % line_len);
             if row < rows {

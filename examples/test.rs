@@ -10,7 +10,7 @@
 // 3. новый блок = отдельная build_* функция + комментарий, что именно проверяем
 // 4. элемент кладётся туда, где стоит app.cursor: перед вложением ставим cursor на родителя
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::io;
 use std::time::Duration;
 
@@ -77,27 +77,6 @@ fn button_style(x: i16, width: u16) -> Style {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }
-}
-
-// хелпер: навешивает on_focus и on_unfocus на контейнер — при наведении бордер подсвечивается, при уходе возвращает серый
-fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
-    let Some(index) = find_id(app, box_id) else { return };
-    let el = &mut app.elements[index];
-    el.code = Some(ElementCode {
-        on_focus: Some(Box::new(move |app: &mut AppState, _idx| {
-            let Some(i) = find_id(app, box_id) else { return };
-            if let Some(ref mut border) = app.elements[i].style.border {
-                border.color = highlight;
-            }
-        })),
-        on_unfocus: Some(Box::new(move |app: &mut AppState, _idx| {
-            let Some(i) = find_id(app, box_id) else { return };
-            if let Some(ref mut border) = app.elements[i].style.border {
-                border.color = Color::Named(NamedColor::BrightBlack);
-            }
-        })),
-        ..Default::default()
-    });
 }
 
 // ───────────── блоки экрана ─────────────
@@ -307,9 +286,12 @@ fn build_controls(app: &mut AppState) {
         on_click: Some(Box::new(move |_, app: &mut AppState| {
             let n = clicks.get() + 1;
             clicks.set(n);
-            let Some(index) = find_id(app, "counter") else { return };
+            let Some(index) = find_id(app, "counter") else { return false};
             if let ElementData::ButtonData { label } = &mut app.elements[index].data {
                 *label = format!("count: {n}");
+                true
+            } else {
+                false
             }
         })),
         ..Default::default()
@@ -323,13 +305,15 @@ fn build_controls(app: &mut AppState) {
     let mut toggle = Element::button("toggle", "toggle red", button_style(1, 26));
     toggle.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
-            let Some(index) = find_id(app, "red_target") else { return };
+            let Some(index) = find_id(app, "red_target") else { return false };
             if app.elements[index].style.visible {
                 hide_tree(app, index);
                 set_status(app, "hidden: red_target");
+                true
             } else {
                 set_visible_tree(app, index, true);
                 set_status(app, "shown: red_target");
+                false
             }
         })),
         ..Default::default()
@@ -340,9 +324,10 @@ fn build_controls(app: &mut AppState) {
     let mut remove = Element::button("remove", "remove red", button_style(1, 26));
     remove.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
-            let Some(index) = find_id(app, "red_target") else { return };
+            let Some(index) = find_id(app, "red_target") else { return false };
             hide_tree(app, index);
             set_status(app, "delete_element: red_target");
+            true
         })),
         ..Default::default()
     });
@@ -354,31 +339,36 @@ fn build_controls(app: &mut AppState) {
         on_click: Some(Box::new(|event, app: &mut AppState| {
             if let Event::Click { x, y } = event {
                 set_status(app, &format!("click x={x} y={y}"));
+                true
+            } else {
+                false
             }
         })),
         ..Default::default()
     });
     app.push_sibling(log_click);
 
-    // 4. клавиатура: клик по кнопке -> она в фокусе -> клавиши идут в on_key
+    // 4. каскад: кнопка ловит клавиши БЕЗ фокуса — она первая съевшая в регионе.
+    // жадничать нельзя: голые буквы (например 'm') должны доехать до root,
+    // поэтому всё, что не наша навигация, отдаём честным false
     let mut arrows = Element::button("arrows", "up/down", button_style(1, 26));
     arrows.code = Some(ElementCode {
         on_key: Some(Box::new(|event, app: &mut AppState| {
             let text = match event {
-                Event::Up => "on_key: Up".to_string(),
-                Event::Down => "on_key: Down".to_string(),
-                Event::Tab => "on_key: Tab".to_string(),
-                Event::Enter => "on_key: Enter".to_string(),
-                Event::Backspace => "on_key: Backspace".to_string(),
-                Event::Key(c) => format!("on_key: '{c}'"),
+                Event::Up => "on_key: Up",
+                Event::Down => "on_key: Down",
+                Event::Tab => "on_key: Tab",
+                Event::Enter => "on_key: Enter",
+                Event::Backspace => "on_key: Backspace",
                 // Esc и Click сюда не доходят: Esc ловит main, Click идёт в on_click
-                _ => return,
+                _ => return false,
             };
-            let Some(index) = find_id(app, "arrows") else { return };
+            let Some(index) = find_id(app, "arrows") else { return false };
             if let ElementData::ButtonData { label } = &mut app.elements[index].data {
-                *label = text.clone();
+                *label = text.to_string();
             }
-            set_status(app, &text);
+            set_status(app, text);
+            true
         })),
         ..Default::default()
     });
@@ -387,17 +377,33 @@ fn build_controls(app: &mut AppState) {
     // 5. модалка: создаётся при первом открытии, дальше только show/hide
     let mut open = Element::button("open_modal", "open modal", button_style(1, 26));
     open.code = Some(ElementCode {
-        on_click: Some(Box::new(|_, app: &mut AppState| open_modal(app))),
+        on_click: Some(Box::new(|_, app: &mut AppState| {
+            open_modal(app);
+            true
+        })),
         ..Default::default()
     });
     app.push_sibling(open);
 }
 
+// содержимое модалки-пикера: 9 моделей
+const MODAL_ITEMS: [&str; 9] = [
+    "GLM-5.3 OpenCode Go",
+    "GLM-5.3-Flash OpenCode Go",
+    "Gemini Lite (Auto-Ladder 3.5 → 3.1 → 2.5)",
+    "Gemini Flash (Auto-Ladder 3.8 → 3.6)",
+    "Gemini 4 Hydrogen (Google AI Studio)",
+    "Premium (Claude Opus → Gemini 4 → Sonnet)",
+    "Gemini 4 Hydrogen Medium (Antigravity)",
+    "Gemini 3.5 Flash Lite (Google Pool)",
+    "Gemini 3.8 Flash (Antigravity)",
+];
+
 fn open_modal(app: &mut AppState) {
     // уже создавали раньше? тогда просто показать (элементы не удаляются из вектора)
     if let Some(index) = find_id(app, "modal") {
         set_visible_tree(app, index, true);
-        app.focused = find_id(app, "modal_close").unwrap_or(0);
+        app.open_general(index); // пара (general, focused) в стек; focused = первый focusable = поиск
         app.overlay = Some(index);// клик мимо модалки теперь её закрывает
         set_status(app, "modal: shown");
         return;
@@ -408,9 +414,11 @@ fn open_modal(app: &mut AppState) {
     app.cursor = 0;
     // align: Center — модалка стоит по центру экрана и сама перецентрируется
     // при ресайзе (layout пересчитывается, ресайз поднимает dirty)
+    // тёмная панель со скруглённой рамкой; ПОРЯДОК ДЕТЕЙ = ПРИОРИТЕТ ЦЕПОЧКИ,
+    // дубликатов принимаемых событий нет: поиск ест печать, список ест стрелки и Enter
     app.push_child(Element::container_rounded("modal", Style {
-        width: Some(40),
-        height: Some(10),
+        width: Some(46),
+        height: Some(15),
         position: Position::Absolute,
         align: Align::Center,
         background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
@@ -418,35 +426,74 @@ fn open_modal(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // внутри модалки дети в потоке: title сверху, кнопка ниже (margin отодвигает)
-    app.push_child(Element::text(
-        "modal_title",
-        "модалка: кликается раньше фона",
-        Style {
-            x: 1,
-            width: Some(36),
-            height: Some(1),
-            color: Color::Named(NamedColor::BrightWhite),
-            background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
-            text_style: TextStyle::Bold,
-            ..Default::default()
-        },
-    ));
-
-    let mut close = Element::button("modal_close", "close", button_style(12, 16));
-    close.style.background = Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 }));
-    close.style.margin = 2;
-    close.code = Some(ElementCode {
-        on_click: Some(Box::new(|_, app: &mut AppState| close_modal(app))),
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            // кнопка в фокусе -> Enter закрывает
-            if event == Event::Enter {
-                close_modal(app);
-            }
-        })),
+    // строка поиска: полоса-фон на всю ширину. padding НЕ даём: при высоте 1
+    // inset съедает всю внутреннюю высоту и draw_input молча выходит
+    let mut search = Element::input("modal_search", "search models", 2, Style {
+        x: 1,
+        width: Some(42),
+        height: Some(1),
+        background: Some(Color::Rgb(Rgb { r: 44, g: 48, b: 64 })),
         ..Default::default()
     });
-    app.push_sibling(close);
+    if let Some(code) = search.code.as_mut() {
+        // on_change: значение поиска изменилось -> пересобрать список фильтром.
+        // имя регистр не важно: обе стороны в lowercase
+        code.on_change = Some(Box::new(|app: &mut AppState, query: String| {
+            let q = query.to_lowercase();
+            let filtered: Vec<&str> = MODAL_ITEMS.iter()
+                .filter(|name| name.to_lowercase().contains(&q))
+                .copied()
+                .collect();
+            let Some(index) = find_id(app, "modal_list") else { return false };
+            let mut el = clone_element(&app.elements[index]);
+            el.data.list_replace(&filtered);
+            app.update_element(el);
+            false // это уведомление, не потребление события
+        }));
+    }
+    app.push_child(search);
+
+    // список из библиотеки: Element::list вшивает навигацию (Up/Down — данные
+    // списка, каретку не трогают). приложение решает только «что значит выбрал».
+    // push_child опускает cursor на search — курсор возвращаем на модалку,
+    // иначе список станет ребёнком поисковой строки и получит h=0
+    app.cursor = find_id(app, "modal").expect("modal");
+    let mut list = Element::list("modal_list", &MODAL_ITEMS, Style {
+        x: 0,
+        margin: 1,
+        width: Some(44),
+        height: Some(9),
+        background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
+        ..Default::default()
+    });
+    if let Some(code) = list.code.as_mut() {
+        // Enter в списке дёргает on_select — здесь: статус + закрыть модалку.
+        // имя берём из самого списка: после фильтрации индексы съехали
+        code.on_select = Some(Box::new(|app: &mut AppState, item| {
+            let name = find_id(app, "modal_list")
+                .and_then(|i| app.elements.get(i))
+                .and_then(|el| el.data.list_item(item))
+                .unwrap_or("?")
+                .to_string();
+            set_status(app, &format!("selected: {name}"));
+            close_modal(app);
+            true
+        }));
+    }
+    app.push_child(list);
+
+    // футер с хинтами: фон = фон панели, иначе ячейки текста зальются
+    // цветом темы и полоса будет чужой на тёмной модалке
+    app.cursor = find_id(app, "modal").expect("modal");
+    app.push_child(Element::text("modal_footer", "esc: закрыть    enter: выбрать", Style {
+        x: 1,
+        margin: 1,
+        width: Some(42),
+        height: Some(1),
+        color: Color::Named(NamedColor::BrightBlack),
+        background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
+        ..Default::default()
+    }));
 
     // таймер: on_tick зовётся каждый кадр главного цикла (tick в main).
     // ~5 секунд при 60 кадрах/сек, потом модалка закрывается сама
@@ -455,16 +502,17 @@ fn open_modal(app: &mut AppState) {
     if let Some(slot) = app.elements.get_mut(modal_index) {
         slot.code = Some(ElementCode {
             on_tick: Some(Box::new(move |app: &mut AppState, _idx| {
-                let Some(i) = find_id(app, "modal") else { return };
+                let Some(i) = find_id(app, "modal") else { return false };
                 if !app.elements[i].style.visible {
                     elapsed.set(0);// модалку закрыли — таймер пойдёт с нуля в следующий раз
-                    return;
+                    return false;
                 }
                 let n = elapsed.get() + 1;
                 elapsed.set(n);
                 if n >= 3000 {
                     close_overlay(app);
                 }
+                false // таймер не потребляет событий ввода
             })),
             ..Default::default()
         });
@@ -472,7 +520,7 @@ fn open_modal(app: &mut AppState) {
 
     // клик мимо модалки закрывает её: это делает dispatch, зная app.overlay
     app.overlay = Some(modal_index);
-    app.focused = find_id(app, "modal_close").unwrap_or(0);
+    app.open_general(modal_index);
     set_status(app, "modal: created");
 }
 
@@ -495,7 +543,7 @@ fn build_inputs(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container_rounded("box_inputs", Style {
         x: 55,
-        y: 3,
+        y: 2,
         width: Some(30),
         height: Some(18),
         position: Position::Absolute,
@@ -503,14 +551,14 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // 4 инпута = 4 режима direction_expansion + 4 сценария caret_mode:
-    // down   = 1 каретка при фокусе (дефолт)
-    // right  = 2 каретка выключена (печатается без курсора)
-    // both   = 3 пустое поле без placeholder — видна только каретка
-    // none   = 4 резерв под динамическую каретку (сейчас как 1)
+    // 4 инпута = 4 режима direction_expansion + 4 caret_mode + focus_mode:
+    // down   = expansion 1, caret 1, focus 2 (move — фокус по НАВЕДЕНИЮ)
+    // right  = expansion 2, caret 2, focus 2 (move — фокус по НАВЕДЕНИЮ)
+    // both   = expansion 3, caret 3, focus 1 (click)
+    // none   = expansion 0, caret 4, focus 1 (click)
     // margin 1 — щель между соседями в потоке. Редактирование СИСТЕМНОЕ:
-    // dispatch сам печатает/стирает в каретку (input_edit), колбэк не нужен.
-    // Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
+    // дефолтный on_key инпута (из Element::input) печатает/стирает в каретку,
+    // колбэк не нужен. Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
     let mut input_down = Element::input("input_down", "direction: down", 1, Style {
         x: 1,
@@ -525,6 +573,7 @@ fn build_inputs(app: &mut AppState) {
         *max_width = 26;
         *max_height = 4;
     }
+    input_down.focus_mode = 2; // move: hover фокусирует
     app.push_child(input_down);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -541,6 +590,7 @@ fn build_inputs(app: &mut AppState) {
         *max_width = 26;
         *max_height = 6;
     }
+    input_right.focus_mode = 2; // move: hover фокусирует
     app.push_child(input_right);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -557,6 +607,7 @@ fn build_inputs(app: &mut AppState) {
         *max_width = 26;
         *max_height = 4;
     }
+    input_both.focus_mode = 1; // click
     app.push_child(input_both);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -571,6 +622,7 @@ fn build_inputs(app: &mut AppState) {
     if let ElementData::InputData { caret_mode, .. } = &mut input_none.data {
         *caret_mode = 4;
     }
+    input_none.focus_mode = 1; // click
     app.push_child(input_none);
 }
 
@@ -657,6 +709,7 @@ fn build_themes(app: &mut AppState) {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = vexel::Theme::default();
             set_status(app, "theme: default");
+            true
         })),
         ..Default::default()
     });
@@ -667,6 +720,7 @@ fn build_themes(app: &mut AppState) {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = theme_custom();
             set_status(app, "theme: custom");
+            true
         })),
         ..Default::default()
     });
@@ -680,6 +734,7 @@ fn build_themes(app: &mut AppState) {
                 ..Default::default()
             };
             set_status(app, "theme: light");
+            true
         })),
         ..Default::default()
     });
@@ -721,6 +776,156 @@ fn build_select(app: &mut AppState) {
     }));
 }
 
+// debug-бокс: живой снимок AppState. подписи статичные, значения обновляются
+// из on_tick контейнера — и только когда строка-сводка реально изменилась,
+// иначе каждый кадр помечал бы экран dirty без нужды
+fn build_debug(app: &mut AppState) {
+    app.cursor = 0;
+    app.push_child(Element::container_rounded("box_debug", Style {
+        x: 86,
+        y: 25,
+        width: Some(34),
+        height: Some(13),
+        position: Position::Absolute,
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
+        ..Default::default()
+    }));
+
+    app.cursor = find_id(app, "box_debug").expect("box_debug");
+    app.push_child(Element::label("debug_title", "debug", Style {
+        x: 1,
+        width: Some(10),
+        height: Some(1),
+        color: Color::Named(NamedColor::BrightWhite),
+        text_style: TextStyle::Bold,
+        ..Default::default()
+    }));
+
+    // пары label/value на одной строке. в потоке каждый ребёнок занимает
+    // свою строку, поэтому оба absolute: координаты от угла экрана, поток не двигают.
+    // push_child опускает cursor на нового ребёнка — перед каждым пушем
+    // возвращаем курсор на контейнер, иначе пары уедут детьми друг друга
+    let rows = [
+        ("focused", 27),
+        ("cursor",  28),
+        ("general", 29),
+        ("overlay", 30),
+        ("dirty",   31),
+        ("elems",   32),
+        ("sel",     33),
+        ("stack",   34),
+        ("query",   35),
+        ("list",    36),
+    ];
+    for (name, y) in rows {
+        app.cursor = find_id(app, "box_debug").expect("box_debug");
+        app.push_child(Element::label(&format!("dbg_l_{name}"), name, Style {
+            x: 87,
+            y,
+            width: Some(8),
+            height: Some(1),
+            position: Position::Absolute,
+            color: Color::Named(NamedColor::BrightBlack),
+            ..Default::default()
+        }));
+        app.cursor = find_id(app, "box_debug").expect("box_debug");
+        app.push_child(Element::text(&format!("dbg_v_{name}"), "-", Style {
+            x: 97,
+            y,
+            width: Some(21),
+            height: Some(1),
+            position: Position::Absolute,
+            color: Color::Named(NamedColor::BrightWhite),
+            ..Default::default()
+        }));
+    }
+
+    // on_tick контейнера: собрать сводку, сравнить с прошлой, обновить значения.
+    // String не Copy, поэтому Cell не годится — RefCell: borrow() даёт читаемый доступ
+    let last = RefCell::new(String::new());
+    let Some(slot) = find_id(app, "box_debug").and_then(|i| app.elements.get_mut(i)) else { return };
+    slot.code = Some(ElementCode {
+        on_tick: Some(Box::new(move |app: &mut AppState, _idx| {
+            let summary = debug_summary(app);
+            if last.borrow().as_str() == summary { return false; } // без изменений — экран не трогаем
+            *last.borrow_mut() = summary.clone();
+            update_debug(app, &summary);
+            false // тик не потребляет событий ввода
+        })),
+        ..Default::default()
+    });
+}
+
+// id элемента по индексу (или "-" для пустых слотов) — для снимка состояния
+fn id_or_dash(app: &AppState, index: usize) -> String {
+    app.elements.get(index).map_or("-".to_string(), |el| el.id.to_string())
+}
+
+// сводка состояния одной строкой: 10 полей через '|', удобна и для сравнения, и для разбора
+fn debug_summary(app: &AppState) -> String {
+    let overlay = app.overlay.map_or("-".to_string(), |i| id_or_dash(app, i));
+    let sel = match (app.anchor, app.head) {
+        (Some((_, a)), Some((_, b))) => format!("{a}..{b}"),
+        _ => "-".to_string(),
+    };
+    // query: что видит фильтр; list: позиция выделения в отфильтрованном списке
+    let query = find_id(app, "modal_search")
+        .and_then(|i| app.elements.get(i))
+        .and_then(|el| match &el.data {
+            ElementData::InputData { value, .. } => Some(value.clone()),
+            _ => None,
+        })
+        .unwrap_or_else(|| "-".to_string());
+    let list = find_id(app, "modal_list")
+        .and_then(|i| app.elements.get(i))
+        .and_then(|el| match &el.data {
+            ElementData::ListData { items, selected } => {
+                Some(format!("{}/{}", if items.is_empty() { 0 } else { selected + 1 }, items.len()))
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| "-".to_string());
+    format!(
+        "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+        id_or_dash(app, app.focused),
+        id_or_dash(app, app.cursor),
+        id_or_dash(app, app.general_focused),
+        overlay,
+        app.dirty,
+        app.elements.len(),
+        sel,
+        app.focus_stack.len(),
+        query,
+        list,
+    )
+}
+
+// разложить сводку по value-элементам. clone -> правка -> update_element,
+// как в set_text: держать &mut на элемент нельзя, пока читаем соседей
+fn update_debug(app: &mut AppState, summary: &str) {
+    let ids = [
+        "dbg_v_focused", "dbg_v_cursor", "dbg_v_general", "dbg_v_overlay",
+        "dbg_v_dirty", "dbg_v_elems", "dbg_v_sel", "dbg_v_stack",
+        "dbg_v_query", "dbg_v_list",
+    ];
+    let mut parts = summary.split('|');
+    for id in ids {
+        let Some(val) = parts.next() else { break };
+        let Some(index) = find_id(app, id) else { continue };
+        let mut el = clone_element(&app.elements[index]);
+        el.data = ElementData::TextData(val.to_string());
+        if id == "dbg_v_dirty" {
+            // dirty=true подсвечиваем: видно, что кадр сейчас перерисуется
+            el.style.color = if val == "true" {
+                Color::Named(NamedColor::BrightYellow)
+            } else {
+                Color::Named(NamedColor::BrightWhite)
+            };
+        }
+        app.update_element(el);
+    }
+}
+
 // ───────────── main ─────────────
 
 fn main() -> io::Result<()> {
@@ -739,31 +944,11 @@ fn main() -> io::Result<()> {
     build_misc(&mut app);
     build_themes(&mut app);
     build_select(&mut app);
-
-    // on_focus для контейнеров: при наведении бордер подсвечивается
-    set_box_focus(&mut app, "box_colors",   Color::Named(NamedColor::Cyan));
-    set_box_focus(&mut app, "box_rgb",      Color::Named(NamedColor::Yellow));
-    set_box_focus(&mut app, "box_styles",   Color::Named(NamedColor::White));
-    set_box_focus(&mut app, "box_controls", Color::Named(NamedColor::BrightGreen));
-    set_box_focus(&mut app, "box_inputs",   Color::Named(NamedColor::BrightBlue));
-    set_box_focus(&mut app, "box_misc",     Color::Named(NamedColor::BrightMagenta));
-    set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
-    set_box_focus(&mut app, "box_select",   Color::Named(NamedColor::BrightGreen));
+    build_debug(&mut app);
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     app.focused = find_id(&app, "input_down").unwrap_or(0);
-
-    // root ловит клавиши, когда фокус на нём (после закрытия модалки):
-    // 'm' открывает модалку без мыши — клавиатурный путь протестирован
-    app.elements[0].code = Some(ElementCode {
-        on_key: Some(Box::new(|event, app: &mut AppState| {
-            if let Event::Key('m') = event {
-                open_modal(app);
-            }
-        })),
-        ..Default::default()
-    });
 
     // события → диспетчер → кадр (только когда экран менялся)
     stdout.execute(EnableMouseCapture)?;

@@ -24,7 +24,11 @@ pub fn measure(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
     };
     let h = match el.style.height {
         Some(h) => h.min(avail_h),
-        None => avail_h,
+        None => match &el.data {
+            // список без высоты = по числу элементов
+            ElementData::ListData { items, .. } => (items.len() as u16).min(avail_h),
+            _ => avail_h,
+        },
     };
     (w, h)
 }

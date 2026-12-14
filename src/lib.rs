@@ -8,10 +8,12 @@ pub struct AppState {
     pub elements: Vec<Element>,
     pub cursor: usize,
     pub focused: usize,
+    pub general_focused: usize,
+    pub focus_stack: Vec<(usize, usize)>, // стек пар (general, focused)
     pub prev: usize,
     pub theme: Theme,
     pub overlay: Option<usize>, // modal
-    pub dirty: bool,            // экран менялся: true -> рисуем кадр, false -> спим
+    pub dirty: bool,
     pub anchor: Option<(usize, u16)>,
     pub head: Option<(usize, u16)>,
 }
@@ -26,12 +28,15 @@ impl AppState {
             children: Vec::new(),
             parent: 0,
             code: None,
+            focus_mode: 0,
         };
         let root_index = root.index;
         Self {
             elements: vec![root],
             cursor: root_index,
             focused: root_index,
+            general_focused: root_index,
+            focus_stack: Vec::new(),
             prev: root_index,
             theme: Theme::default(),
             overlay: None,
@@ -95,6 +100,33 @@ impl AppState {
         std::mem::swap(&mut self.cursor, &mut self.prev);
     }
 
+    // вход в новое поддерево-получатель: пара (general, focused) уезжает в стек,
+    // focused = первый ребёнок, который вообще может держать фокус (mode != 0)
+    pub fn open_general(&mut self, idx: usize) {
+        self.focus_stack.push((self.general_focused, self.focused));
+        self.general_focused = idx;
+        self.focused = self.first_focusable_child(idx);
+    }
+
+    // выход: восстановлены ОБА — general и focused
+    pub fn close_general(&mut self) {
+        let (general, focused) = self.focus_stack.pop().unwrap_or((0, self.focused));
+        self.general_focused = general;
+        self.focused = focused;
+    }
+
+    // первый ребёнок idx, способный держать фокус. порядок = порядок объявления;
+    // некому держать (все mode-0) — оставляем focused как был
+    fn first_focusable_child(&self, idx: usize) -> usize {
+        let Some(el) = self.elements.get(idx) else { return self.focused };
+        for &child in &el.children {
+            if self.elements.get(child).is_some_and(|c| c.focus_mode != 0) {
+                return child;
+            }
+        }
+        self.focused
+    }
+
     // диапазон выделения (старт, конец) для элемента el.
     // якорь и голова в одном элементе; head может стоять левее якоря -> min/max.
     // конец зажимается эффективной длиной: хвостовые пробелы не выделяются
@@ -118,6 +150,7 @@ pub struct Element {
     pub children: Vec<usize>,
     pub parent: usize,
     pub code: Option<ElementCode>,
+    pub focus_mode: u8,// o - none, 1 - click, 2 - move, 3 - хвост цепочки
 }
 
 impl Element {
@@ -130,6 +163,7 @@ impl Element {
             children: Vec::new(),
             parent: 0,
             code: None,
+            focus_mode: 0,
         }
     }
   
@@ -144,13 +178,17 @@ impl Element {
     }
     // большой контейнер со скруглёнными углами ╭╮╰╯
     pub fn container_rounded(id: &str, style: Style) -> Self {
-        Self::new(id, ElementData::BoxData { is_rounded: true }, style)
+        let mut el = Self::new(id, ElementData::BoxData { is_rounded: true }, style);
+        el.focus_mode = 0; // контейнеры не берут фокус мышью: подсветка через колбэки приложения
+        el
     }
     pub fn button(id: &str, label: &str, style: Style) -> Self {
-        Self::new(id, ElementData::ButtonData { label: label.to_string() }, style)
+        let mut el = Self::new(id, ElementData::ButtonData { label: label.to_string() }, style);
+        el.focus_mode = 1; // фокус по клику
+        el
     }
     pub fn input(id: &str, placeholder: &str, expansion: u8, style: Style) -> Self {
-        Self::new(id, ElementData::InputData {
+        let mut el = Self::new(id, ElementData::InputData {
             placeholder: placeholder.to_string(),
             value: String::new(),
             caret: 0,
@@ -158,7 +196,85 @@ impl Element {
             max_width: 10,
             max_height: 4,
             direction_expansion: expansion as i8,
-        }, style)
+        }, style);
+        el.focus_mode = 1; // фокус по клику
+        // дефолтное поведение инпута: системное редактирование живёт ЗДЕСЬ,
+        // а не в dispatch. ест печать/Backspace/Delete/стрелки-каретку/вставку;
+        // Enter/Tab/Up/Down отдаёт (false) — они поедут дальше по цепочке.
+        // контракт: замена code целиком теряет этот дефолт (см. README)
+        let el_id = id.to_string();
+        el.code = Some(ElementCode {
+            on_key: Some(Box::new(move |event: Event, app: &mut AppState| {
+                let Some(index) = app.elements.iter().position(|e| e.id == el_id) else { return false };
+                // правка: (съели, значение изменилось). стрелки-каретка value не меняют
+                let (eaten, changed) = match event {
+                    Event::Key(c)    => { app.elements[index].data.input_insert(c); (true, true) }
+                    Event::Backspace => { app.elements[index].data.input_backspace(); (true, true) }
+                    Event::Delete    => { app.elements[index].data.input_delete(); (true, true) }
+                    Event::Paste(t)  => { app.elements[index].data.input_paste(&t); (true, true) }
+                    Event::Left      => { app.elements[index].data.input_caret_left(); (true, false) }
+                    Event::Right     => { app.elements[index].data.input_caret_right(); (true, false) }
+                    _ => (false, false), // Enter/Tab/стрелки-навигация — не мои
+                };
+                if !eaten { return false; }
+                if changed {
+                    // уведомить приложение о новом значении (фильтры, валидация)
+                    let value = match &app.elements[index].data {
+                        ElementData::InputData { value, .. } => value.clone(),
+                        _ => String::new(),
+                    };
+                    let Some(cb) = app.elements.get_mut(index)
+                        .and_then(|e| e.code.as_mut())
+                        .and_then(|c| c.on_change.take()) else { return true };
+                    let _ = cb(app, value); // return колбэка цепочку не интересует
+                    if let Some(c) = app.elements.get_mut(index).and_then(|e| e.code.as_mut()) {
+                        c.on_change = Some(cb);
+                    }
+                }
+                true // правка случилась — событие съедено
+            })),
+            ..Default::default()
+        });
+        el
+    }
+    // список строк: дефолтная навигация вшита в on_key (Up/Down двигают
+    // selected — данные списка, Enter дёргает on_select). mode-0: мышь не трогает
+    pub fn list(id: &str, items: &[&str], style: Style) -> Self {
+        let mut el = Self::new(id, ElementData::ListData {
+            items: items.iter().map(|s| s.to_string()).collect(),
+            selected: 0,
+        }, style);
+        el.focus_mode = 0; // выбор только с клавиатуры
+        let el_id = id.to_string();
+        el.code = Some(ElementCode {
+            on_key: Some(Box::new(move |event: Event, app: &mut AppState| {
+                let Some(index) = app.elements.iter().position(|e| e.id == el_id) else { return false };
+                match event {
+                    Event::Up   => { app.elements[index].data.list_up(); true }
+                    Event::Down => { app.elements[index].data.list_down(); true }
+                    // Enter = «выбрал»: что это значит — решает приложение
+                    Event::Enter => {
+                        let sel = match &app.elements[index].data {
+                            ElementData::ListData { selected, .. } => *selected,
+                            _ => 0,
+                        };
+                        // on_select вынимаем на время вызова (та же схема take/put,
+                        // что в events: замыкание не может держать borrow на app)
+                        let Some(cb) = app.elements.get_mut(index)
+                            .and_then(|e| e.code.as_mut())
+                            .and_then(|c| c.on_select.take()) else { return false };
+                        let eaten = cb(app, sel);
+                        if let Some(c) = app.elements.get_mut(index).and_then(|e| e.code.as_mut()) {
+                            c.on_select = Some(cb);
+                        }
+                        eaten
+                    }
+                    _ => false, // печать и остальное — не мои, едут дальше по цепочке
+                }
+            })),
+            ..Default::default()
+        });
+        el
     }
     pub fn style_x(&self) -> u16 {
         self.style.x.max(0) as u16
@@ -177,6 +293,7 @@ pub fn clone_element(el: &Element) -> Element {
         children: el.children.clone(),
         parent: el.parent,
         code: None,
+        focus_mode: el.focus_mode,
     }
   }
 
@@ -192,12 +309,18 @@ pub fn install_panic_hook() {
 
 
 pub struct ElementCode {
-    pub on_click: Option<Box<dyn Fn(Event, &mut AppState)>>,
-    pub on_key: Option<Box<dyn Fn(Event, &mut AppState)>>,
-    pub on_render: Option<Box<dyn Fn(&mut Element)>>,
-    pub on_focus: Option<Box<dyn Fn(&mut AppState, usize)>>,
-    pub on_unfocus: Option<Box<dyn Fn(&mut AppState, usize)>>,
-    pub on_tick: Option<Box<dyn Fn(&mut AppState, usize)>>,
+    pub on_click: Option<Box<dyn Fn(Event, &mut AppState) -> bool>>,
+    pub on_key: Option<Box<dyn Fn(Event, &mut AppState) -> bool>>,
+    pub on_render: Option<Box<dyn Fn(&mut Element) -> bool>>,
+    pub on_focus: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
+    pub on_unfocus: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
+    pub on_tick: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
+    // список: юзер подтвердил выбор (Enter в списке). аргумент — индекс выбранного
+    pub on_select: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
+    // инпут: значение изменилось (печать/Backspace/Delete/вставка; стрелки-каретка
+    // не меняют value — не дёргают). аргумент — новое значение. return игнорируется
+    // цепочкой: правка уже случилась, инпут событие съел
+    pub on_change: Option<Box<dyn Fn(&mut AppState, String) -> bool>>,
 }
 
 impl Default for ElementCode {
@@ -209,6 +332,8 @@ impl Default for ElementCode {
             on_focus: None,
             on_unfocus: None,
             on_tick: None,
+            on_select: None,
+            on_change: None,
         }
     }
 }
@@ -244,11 +369,17 @@ pub enum ElementData {
         placeholder: String,
         value: String,
         caret: usize,       // позиция курсора в символах value
-        caret_mode: usize,  // 1 выключена | 2 включена, при фокусе не показываем каретку |
-                            // 3 зависит от фокуса окна  динамическая
+        caret_mode: usize,  // 0 выключена | 1 включена, при фокусе не показываем каретку |
+                            // 2 зависит от фокуса окна  динамическая
         max_width: usize,
         max_height: usize,
         direction_expansion: i8, // 0 no expansion, 1 down, 2 rigth, 3 rigth + down
+    },
+    // список строк. selected = индекс активного элемента: полоса-подсветка
+    // на всю ширину строки. навигация list_up/list_down, отрисовка draw_list
+    ListData {
+        items: Vec<String>,
+        selected: usize,
     },
 }
 
@@ -307,6 +438,34 @@ impl ElementData {
         }
         *value = chars.into_iter().collect();
         *caret = c + n;
+    }
+
+    // ── навигация списка (ListData). на остальных типах тихий no-op ──
+
+    // вверх: saturating — упёрлись в первый, стоим
+    pub fn list_up(&mut self) {
+        let ElementData::ListData { selected, .. } = self else { return };
+        *selected = selected.saturating_sub(1);
+    }
+
+    // вниз: зажимаем последним элементом
+    pub fn list_down(&mut self) {
+        let ElementData::ListData { items, selected } = self else { return };
+        *selected = (*selected + 1).min(items.len().saturating_sub(1));
+    }
+
+    // заменить набор элементов (фильтрация поиска): selected сбрасывается в 0
+    pub fn list_replace(&mut self, items: &[&str]) {
+        let ElementData::ListData { items: slot, selected } = self else { return };
+        *slot = items.iter().map(|s| s.to_string()).collect();
+        *selected = 0;
+    }
+
+    // строка по индексу. on_select берёт имя отсюда: после фильтрации
+    // индексы в списке уже не совпадают с исходным набором
+    pub fn list_item(&self, index: usize) -> Option<&str> {
+        let ElementData::ListData { items, .. } = self else { return None };
+        items.get(index).map(|s| s.as_str())
     }
 
     // эффективный конец текста: индекс сразу после последнего непробельного

@@ -58,19 +58,23 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         app.head = None;
     }
     match event {
-        // клавиши редактирования: на инпуте в фокусе система правит value сама
-        // (каретка + печатание), on_key такое событие НЕ получает.
-        // Не инпут -> проваливается в on_key как раньше
-        Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right => {
-            let target = app.focused;
-            if !input_edit(app, target, &event) {
-                call_on_key(app, target, event);
+        // ── клавиатура: цепочка из 4 шагов ──
+        // 1. root — системный слой (хоткеи-комбинации; текст root не ест — контракт)
+        // 2. дети general: focused спрашивают первым, затем остальные
+        //    в порядке объявления; съевший становится focused (самофокус)
+        // 3. focused, если он вне поддерева general
+        // 4. все focus_mode=3 — глобальный хвост, страховочная сеть
+        // никто не съел — событие умирает
+        Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right
+        | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
+        | Event::Paste(_) => {
+            if call_on_key(app, 0, event.clone()) { return; } // root: без самофокуса
+            if chain_general(app, event.clone()) { return; }
+            // focused вне general — его спрашивают последним из живых
+            if app.focused != 0 && !is_inside(app, app.focused, app.general_focused) {
+                if call_on_key(app, app.focused, event.clone()) { return; }
             }
-        }
-        // остальная клавиатура — всегда в on_key фокуса
-        Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down => {
-            let target = app.focused;
-            call_on_key(app, target, event);
+            chain_tail(app, event);
         }
         // совместимость: кто-то может прислать Click руками
         Event::Click { x, y } => do_click(app, r, x, y, Event::Click { x, y }),
@@ -110,27 +114,87 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
                 copy_to_clipboard(&text);
             }
         }
-        // вставка: системная — текст в позицию каретки инпута в фокусе
-        Event::Paste(text) => {
-            let target = app.focused;
-            if let Some(el) = app.elements.get_mut(target) {
-                el.data.input_paste(&text);
-            }
-        }
         Event::MouseMove { x, y } => {
             if let Some(target) = r.hit_test(x, y) {
-                if app.focused != target {
-                    let old = app.focused;
-                    call_on_unfocus(app, old);
-                    bubble_unfocus(app, old);
+                let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
+                // наведение двигает фокус только у mode 2, и НЕ у контейнеров:
+                // бокс, забрав hover, сталкивал бы печать в первый инпут
+                // поддерева (правило замены). контейнер не держит каретку —
+                // ему во фокусе делать нечего
+                if mode == 2 && app.focused != target {
+                    let is_container = matches!(
+                        app.elements.get(target).map(|e| &e.data),
+                        Some(ElementData::BoxData { .. })
+                    );
+                    if !is_container {
+                        let old = app.focused;
+                        call_on_unfocus(app, old);
+                        bubble_unfocus(app, old);
 
-                    call_on_focus(app, target);
-                    bubble_focus(app, target);
-                    app.focused = target;
+                        call_on_focus(app, target);
+                        bubble_focus(app, target);
+                        app.focused = target;
+                    }
                 }
             }
         }
     }
+}
+
+// ── каскад: активный регион, первый съевший останавливает ──
+
+// ── цепочка клавиатурных событий: шаг 2 и шаг 4 ──
+
+// кандидаты шага 2: дети general в глубину, порядок объявления = приоритет.
+// сам general не спрашивается (только дети); mode-3 не участвует — его место в хвосте
+fn collect_children(app: &AppState, index: usize, out: &mut Vec<usize>) {
+    for &child in &app.elements[index].children {
+        let el = &app.elements[child];
+        if !el.style.visible { continue; } // скрытая ветка не участвует в роутинге
+        if el.focus_mode == 3 { continue; }
+        collect_children(app, child, out);
+        out.push(child);
+    }
+}
+
+// шаг 2: focused (если внутри general) — голова очереди, потом остальные.
+// съевший становится focused: «тот, кто принял, принимает следующие»
+fn chain_general(app: &mut AppState, event: Event) -> bool {
+    // кандидаты собираем заранее: колбэки мутируют app, идти по живому
+    // дереву во время вызовов нельзя (borrow checker прав)
+    let mut order = Vec::new();
+    collect_children(app, app.general_focused, &mut order);
+    if let Some(pos) = order.iter().position(|&i| i == app.focused) {
+        let idx = order.remove(pos);
+        order.insert(0, idx); // держатель ручки спрашивает первым
+    }
+    for index in order {
+        if call_on_key(app, index, event.clone()) {
+            app.focused = index; // самофокус
+            return true;
+        }
+    }
+    false
+}
+
+// шаг 4: все focus_mode=3 дерева, порядок обхода. без самофокуса:
+// хвост — страховочная сеть, не ось каретки
+fn chain_tail(app: &mut AppState, event: Event) -> bool {
+    let mut order = Vec::new();
+    collect_tail(app, 0, &mut order);
+    for index in order {
+        if call_on_key(app, index, event.clone()) { return true; }
+    }
+    false
+}
+
+fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
+    let el = &app.elements[index];
+    if !el.style.visible { return; }
+    for &child in &el.children {
+        collect_tail(app, child, out);
+    }
+    if el.focus_mode == 3 { out.push(index); }
 }
 
 // ── выделение текста ──
@@ -151,7 +215,10 @@ fn do_click(app: &mut AppState, r: &crate::render::Renderer, x: u16, y: u16, cb_
     }
 
     if let Some(target) = target {
-        if app.focused != target {
+        let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
+        if mode == 0 { return; } // мёртв для мыши: ни фокуса, ни on_click
+        // клик двигает фокус только у mode 1
+        if mode == 1 && app.focused != target {
             let old = app.focused;
             call_on_unfocus(app, old);
             bubble_unfocus(app, old);
@@ -164,21 +231,8 @@ fn do_click(app: &mut AppState, r: &crate::render::Renderer, x: u16, y: u16, cb_
     }
 }
 
-// системное редактирование инпута в фокусе: печатание, backspace, delete,
-// стрелки-каретка. true = событие съедено системой (on_key его не видит)
-fn input_edit(app: &mut AppState, target: usize, event: &Event) -> bool {
-    let Some(el) = app.elements.get_mut(target) else { return false };
-    if !matches!(el.data, ElementData::InputData { .. }) { return false; }
-    match event {
-        Event::Key(c)      => el.data.input_insert(*c),
-        Event::Backspace   => el.data.input_backspace(),
-        Event::Delete      => el.data.input_delete(),
-        Event::Left        => el.data.input_caret_left(),
-        Event::Right       => el.data.input_caret_right(),
-        _ => return false,
-    }
-    true
-}
+// системное редактирование инпута больше не живёт в dispatch: дефолтный
+// on_key из Element::input ест печать/Backspace/Delete/каретку/вставку сам
 
 // текст выделения (уже с обрезанным хвостом) или None:
 // нет выделения / пустое / одни пробелы
@@ -255,10 +309,10 @@ pub fn copy_to_clipboard(text: &str) {
     let _ = out.flush();
 }
 
-fn take_focus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+fn take_focus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_focus.take()
 }
-fn take_unfocus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+fn take_unfocus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_unfocus.take()
 }
 
@@ -281,8 +335,8 @@ fn hide_subtree(app: &mut AppState, index: usize) {
     }
 }
 
-// закрыть модалку: спрятать поддерево, снять фокус, сбросить overlay.
-// публичная: её зовут и клик снаружи, и кнопки закрытия пользователя
+// закрыть модалку: спрятать поддерево, снять оверлей, вернуть general и focused
+// из стека пар (LIFO). публичная: её зовут и клик снаружи, и кнопки закрытия
 pub fn close_overlay(app: &mut AppState) {
     let Some(overlay) = app.overlay else { return };
     app.dirty = true; // экран точно меняется: поддерево скрывается
@@ -290,8 +344,11 @@ pub fn close_overlay(app: &mut AppState) {
     call_on_unfocus(app, old);
     bubble_unfocus(app, old);
     hide_subtree(app, overlay);
-    app.focused = 0;
     app.overlay = None;
+    app.close_general(); // general и focused восстановлены из стека
+    let new = app.focused;
+    call_on_focus(app, new);
+    bubble_focus(app, new);
 }
 
 // ── тик: покадровые таймеры ──
@@ -310,25 +367,26 @@ pub fn tick(app: &mut AppState) {
     }
 }
 
-fn take_tick(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize)>> {
+fn take_tick(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_tick.take()
 }
 
 // колбэк лежит внутри app, а вызывать его надо С app -> take на время вызова
-fn take_key(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState)>> {
+fn take_key(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState) -> bool>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_key.take()
 }
-fn take_click(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState)>> {
+fn take_click(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState) -> bool>> {
     app.elements.get_mut(target)?.code.as_mut()?.on_click.take()
 }
 
-fn call_on_key(app: &mut AppState, target: usize, event: Event) {
-    let Some(cb) = take_key(app, target) else { return };
-    cb(event, app);
+fn call_on_key(app: &mut AppState, target: usize, event: Event) -> bool {
+    let Some(cb) = take_key(app, target) else { return false };
+    let eaten = cb(event, app); // true = съел, false = не моё, едет дальше по каскаду
     // колбэк мог удалить элемент -> put через get_mut, не индексация
     if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
         code.on_key = Some(cb);
     }
+    eaten
 }
 
 fn call_on_click(app: &mut AppState, target: usize, event: Event) {
