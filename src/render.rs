@@ -78,6 +78,10 @@ pub struct Renderer {
     front: Buffer,
     rects: Vec<Rect>,
     initialized: bool,
+    last_theme: Option<(Color, Color)>, // (фон, selection_bg) прошлого кадра:
+                                        // смена темы = смена ПАЛИТРЫ, а diff
+                                        // сравнивает значения буфера и маппинг
+                                        // Named-цветов не видит — нужен полный сброс
 }
 
 impl Default for Renderer {
@@ -86,7 +90,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), rects: Vec::new(), initialized: false }
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), rects: Vec::new(), initialized: false, last_theme: None }
     }
 
     pub fn render(&mut self, app: &AppState) -> io::Result<()> {
@@ -99,6 +103,7 @@ impl Renderer {
         }
 
         let (trm_w, trm_h) = terminal::size()?;
+        let theme = &app.theme;
         //ресайз терминала. буферы несовместимы, полный сброс
         if self.back.width != trm_w || self.back.height != trm_h {
             stdout.execute(Clear(ClearType::All))?;
@@ -106,8 +111,26 @@ impl Renderer {
             self.front = Buffer::new(trm_w, trm_h);
         }
 
+        // тема сменилась: палитра перекрашивает Named-цвета (в т.ч. WHITE у заливки),
+        // но diff сравнивает значения буфера и маппинг не видит -> края экрана
+        // оставались в старой теме. полный сброс: чистый терминал + пустой back,
+        // чтобы diff перекрасил ВСЁ
+        if self.last_theme != Some((theme.background, theme.selection_bg)) {
+            stdout.execute(Clear(ClearType::All))?;
+            self.back = Buffer::new(trm_w, trm_h);
+            // и красим ФОН САМОГО ТЕРМИНАЛА (OSC 11): его паддинги лежат за
+            // пределами нашей сетки, без этого у светлой темы по краям
+            // остаётся тёмная рамка терминала
+            if let Color::Rgb(rgb) = theme.background {
+                use std::io::Write;
+                let _ = stdout.write_all(
+                    format!("\x1b]11;rgb:{:02x}/{:02x}/{:02x}\x1b\\", rgb.r, rgb.g, rgb.b).as_bytes(),
+                );
+            }
+            self.last_theme = Some((theme.background, theme.selection_bg));
+        }
+
         //1 заполняем фронт буфер (без stdout)
-        let theme = &app.theme;
         self.front.cells.fill(Cell { ch: ' ', fg: Color::WHITE, bg: Some(theme.background), ..Default::default() });
         self.rects = measure_tree(app, trm_w, trm_h);
         let root = &app.elements[0];
@@ -180,6 +203,10 @@ impl Drop for Renderer {
         let mut stdout = io::stdout();
         let _ = disable_raw_mode();
         let _ = stdout.execute(Show);
+        // вернуть терминалу его собственный фон (мы красили его через OSC 11)
+        use std::io::Write;
+        let _ = stdout.write_all(b"\x1b]111\x1b\\");
+        let _ = stdout.flush();
     }
 }
 

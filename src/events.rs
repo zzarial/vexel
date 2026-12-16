@@ -116,25 +116,35 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         }
         Event::MouseMove { x, y } => {
             if let Some(target) = r.hit_test(x, y) {
-                let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
-                // наведение двигает фокус только у mode 2, и НЕ у контейнеров:
-                // бокс, забрав hover, сталкивал бы печать в первый инпут
-                // поддерева (правило замены). контейнер не держит каретку —
-                // ему во фокусе делать нечего
-                if mode == 2 && app.focused != target {
-                    let is_container = matches!(
-                        app.elements.get(target).map(|e| &e.data),
-                        Some(ElementData::BoxData { .. })
-                    );
-                    if !is_container {
-                        let old = app.focused;
+                // 1) hover: кто под курсором — подсветка (on_focus/on_unfocus + всплытие)
+                //    едет по нему и всегда честная: ушёл на «мёртвый» элемент или
+                //    пустое место — прошлый бокс погас. это НЕ focused
+                if app.hover != Some(target) {
+                    if let Some(old) = app.hover {
                         call_on_unfocus(app, old);
                         bubble_unfocus(app, old);
-
-                        call_on_focus(app, target);
-                        bubble_focus(app, target);
-                        app.focused = target;
                     }
+                    call_on_focus(app, target);
+                    bubble_focus(app, target);
+                    app.hover = Some(target);
+                }
+                // 2) фокус: наведение двигает focused только у mode 2 и только
+                //    НЕ-контейнеры. контейнер, забрав focused, сталкивал бы печать
+                //    в первый инпут поддерева (правило замены) — подсветка бокса
+                //    и без этого работает через app.hover, focused ему не нужен
+                let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
+                let is_container = matches!(
+                    app.elements.get(target).map(|e| &e.data),
+                    Some(ElementData::BoxData { .. })
+                );
+                if mode == 2 && !is_container && app.focused != target {
+                    let old = app.focused;
+                    call_on_unfocus(app, old);
+                    bubble_unfocus(app, old);
+
+                    call_on_focus(app, target);
+                    bubble_focus(app, target);
+                    app.focused = target;
                 }
             }
         }
@@ -215,6 +225,13 @@ fn do_click(app: &mut AppState, r: &crate::render::Renderer, x: u16, y: u16, cb_
     }
 
     if let Some(target) = target {
+        // контейнер: клик = сменить активный регион (general). стек не трогаем —
+        // это не модалка; повторный клик по текущему региону — no-op.
+        // root — тоже контейнер: клик по пустому месту возвращает регион на весь экран
+        if matches!(app.elements.get(target).map(|e| &e.data), Some(ElementData::BoxData { .. })) {
+            app.set_general(target);
+            return;
+        }
         let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
         if mode == 0 { return; } // мёртв для мыши: ни фокуса, ни on_click
         // клик двигает фокус только у mode 1

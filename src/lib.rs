@@ -16,6 +16,8 @@ pub struct AppState {
     pub dirty: bool,
     pub anchor: Option<(usize, u16)>,
     pub head: Option<(usize, u16)>,
+    pub hover: Option<usize>,   // кто под курсором: подсветка (on_focus/on_unfocus) едет по нему,
+                                // независимо от focused — иначе подсветка зависает на «мёртвых» элементах
 }
 
 impl AppState {
@@ -43,6 +45,7 @@ impl AppState {
             dirty: true,
             anchor: None,
             head: None,
+            hover: None,
         }
     }
 
@@ -115,6 +118,15 @@ impl AppState {
         self.focused = focused;
     }
 
+    // смена general БЕЗ стека — для кликов по контейнерам: регион
+    // переключается, история для close_general не растёт. повторный
+    // клик по текущему — no-op. focused = первый focusable ребёнок
+    pub fn set_general(&mut self, idx: usize) {
+        if idx == self.general_focused { return; }
+        self.general_focused = idx;
+        self.focused = self.first_focusable_child(idx);
+    }
+
     // первый ребёнок idx, способный держать фокус. порядок = порядок объявления;
     // некому держать (все mode-0) — оставляем focused как был
     fn first_focusable_child(&self, idx: usize) -> usize {
@@ -179,7 +191,7 @@ impl Element {
     // большой контейнер со скруглёнными углами ╭╮╰╯
     pub fn container_rounded(id: &str, style: Style) -> Self {
         let mut el = Self::new(id, ElementData::BoxData { is_rounded: true }, style);
-        el.focus_mode = 0; // контейнеры не берут фокус мышью: подсветка через колбэки приложения
+        el.focus_mode = 2; // move: hover двигает фокус; подсветка рамки — через on_focus/on_unfocus
         el
     }
     pub fn button(id: &str, label: &str, style: Style) -> Self {

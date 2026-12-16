@@ -79,6 +79,34 @@ fn button_style(x: i16, width: u16) -> Style {
     }
 }
 
+// хелпер: навешивает on_focus и on_unfocus на контейнер — при наведении бордер подсвечивается, при уходе возвращает серый.
+// код ДОПОЛНЯЕТСЯ, а не заменяется: у элемента могут уже быть колбэки
+// (on_tick debug-бокса) — замена целиком их стирала
+fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
+    let Some(index) = find_id(app, box_id) else { return };
+    let el = &mut app.elements[index];
+    let mut code = el.code.take().unwrap_or_default();
+    code.on_focus = Some(Box::new(move |app: &mut AppState, _idx| {
+        let Some(i) = find_id(app, box_id) else { return false };
+        if let Some(ref mut border) = app.elements[i].style.border {
+            border.color = highlight;
+            true
+        } else {
+            false
+        }
+    }));
+    code.on_unfocus = Some(Box::new(move |app: &mut AppState, _idx| {
+        let Some(i) = find_id(app, box_id) else { return false };
+        if let Some(ref mut border) = app.elements[i].style.border {
+            border.color = Color::Named(NamedColor::BrightBlack);
+            true
+        } else {
+            false
+        }
+    }));
+    el.code = Some(code);
+}
+
 // ───────────── блоки экрана ─────────────
 
 // title и status — единственные relative-дети root: живут в потоке,
@@ -86,7 +114,7 @@ fn button_style(x: i16, width: u16) -> Style {
 fn build_title(app: &mut AppState) {
     app.push_child(Element::text(
         "title",
-        "VEXEL BIG TEST | Esc: закрыть модалку / выход | клик по инпуту, потом печатай",
+        "vexel test",
         Style {
             x: 1,
             width: Some(118),
@@ -509,7 +537,7 @@ fn open_modal(app: &mut AppState) {
                 }
                 let n = elapsed.get() + 1;
                 elapsed.set(n);
-                if n >= 3000 {
+                if n >= 300 {
                     close_overlay(app);
                 }
                 false // таймер не потребляет событий ввода
@@ -543,7 +571,7 @@ fn build_inputs(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container_rounded("box_inputs", Style {
         x: 55,
-        y: 2,
+        y: 3,
         width: Some(30),
         height: Some(18),
         position: Position::Absolute,
@@ -638,10 +666,12 @@ fn build_misc(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // 1. border у текста: draw_text рисует рамку вокруг строки
+    // 1. border у текста: draw_text рисует рамку вокруг строки. margin 1 —
+    // отодвинут от верхней рамки бокса
     app.cursor = find_id(app, "box_misc").expect("box_misc");
     app.push_child(Element::text("text_border", "text + border", Style {
         x: 1,
+        margin: 1,
         width: Some(20),
         height: Some(3),
         border: Some(Border { width: 1, color: Color::Named(NamedColor::Magenta) }),
@@ -690,7 +720,9 @@ fn build_themes(app: &mut AppState) {
         width: Some(34),
         height: Some(12),
         position: Position::Absolute,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightYellow) }),
+        // стартовый цвет = цвет покоя (BrightBlack), как у всех боксов:
+        // жёлтый здесь выглядит как залипший hover-эффект
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
 
@@ -946,7 +978,18 @@ fn main() -> io::Result<()> {
     build_select(&mut app);
     build_debug(&mut app);
 
-    // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
+    // hover-эффект боксов: рамка подсвечивается при наведении (on_focus),
+    // гаснет при уходе (on_unfocus). боксы mode 2 — hover двигает фокус
+    set_box_focus(&mut app, "box_colors",   Color::Named(NamedColor::Cyan));
+    set_box_focus(&mut app, "box_rgb",      Color::Named(NamedColor::Yellow));
+    set_box_focus(&mut app, "box_styles",   Color::Named(NamedColor::White));
+    set_box_focus(&mut app, "box_controls", Color::Named(NamedColor::BrightGreen));
+    set_box_focus(&mut app, "box_inputs",   Color::Named(NamedColor::BrightBlue));
+    set_box_focus(&mut app, "box_misc",     Color::Named(NamedColor::BrightMagenta));
+    set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
+    set_box_focus(&mut app, "box_select",   Color::Named(NamedColor::BrightGreen));
+    set_box_focus(&mut app, "box_debug",    Color::Named(NamedColor::BrightCyan));
+
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     app.focused = find_id(&app, "input_down").unwrap_or(0);
 
@@ -959,6 +1002,10 @@ fn main() -> io::Result<()> {
             if let Some(ev) = read_event() {
                 match ev {
                     Event::Escape => {
+                        // dispatch чистит выделение на Esc — main перехватывает
+                        // Esc раньше, повторяем его ветку здесь
+                        app.anchor = None;
+                        app.head = None;
                         // Esc сначала закрывает модалку, второй Esc выходит
                         if close_modal_if_open(&mut app) {
                             continue;
