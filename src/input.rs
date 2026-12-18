@@ -96,7 +96,10 @@ impl ElementData {
     }
     pub fn input_caret_end(&mut self) {
         let ElementData::InputData { value, caret, .. } = self else { return };
-        *caret = value.chars().count() + 1;
+        let len = value.chars().count();
+        if *caret != len {
+            *caret = value.chars().count() + 1;
+        }
     }
     // вставить текст в позицию каретки (paste, скрипты, всё что угодно)
     pub fn input_paste(&mut self, text: &str) {
