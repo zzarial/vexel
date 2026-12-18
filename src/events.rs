@@ -1,9 +1,29 @@
 use std::time::Duration;
 use crossterm::event::{self, Event as CTEvent, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind, MouseButton};
 
-use crate::{AppState, Event, Element, ElementData};
+use crate::{AppState, Element, ElementData};
 use crate::layout::content_inset;
 
+#[derive(Clone, PartialEq)]
+pub enum Event {
+    Click { x: u16, y: u16 },          // совместимость: диспатч шлёт его колбэкам при клике без выделения
+    MouseDown { x: u16, y: u16 },      // зажали кнопку: якорь выделения
+    MouseDrag { x: u16, y: u16 },      // тянем с зажатой кнопкой: едет голова
+    MouseUp { x: u16, y: u16 },        // отпустили: копирование или клик
+    MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
+    Copy,                              // Ctrl+C: скопировать выделение
+    Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
+    Left,                              // каретка влево
+    Right,                             // каретка вправо
+    Delete,                            // удалить символ ПОД кареткой
+    Key(char),
+    Enter,
+    Tab,
+    Escape,
+    Up,
+    Down,
+    Backspace,
+}
 
 pub fn poll_event(timeout: Duration) -> bool {
     event::poll(timeout).unwrap_or(false)
@@ -71,9 +91,8 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
             if call_on_key(app, 0, event.clone()) { return; } // root: без самофокуса
             if chain_general(app, event.clone()) { return; }
             // focused вне general — его спрашивают последним из живых
-            if app.focused != 0 && !is_inside(app, app.focused, app.general_focused) {
-                if call_on_key(app, app.focused, event.clone()) { return; }
-            }
+            if app.focused != 0 && !is_inside(app, app.focused, app.general_focused)
+                && call_on_key(app, app.focused, event.clone()) { return; }
             chain_tail(app, event);
         }
         // совместимость: кто-то может прислать Click руками

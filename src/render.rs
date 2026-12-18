@@ -134,7 +134,7 @@ impl Renderer {
         self.front.cells.fill(Cell { ch: ' ', fg: Color::WHITE, bg: Some(theme.background), ..Default::default() });
         self.rects = measure_tree(app, trm_w, trm_h);
         let root = &app.elements[0];
-        draw_element(&mut self.front, &mut self.rects, app, root);
+        draw_element(&mut self.front, &self.rects, app, root);
 
         //2 сравнение буферов, в stdout уезжает только разница
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
@@ -352,7 +352,7 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
         // режим 3: пустое поле не заливаем placeholder'ом — только каретка
         let empty = value.is_empty();
         let text: &str = if empty {
-            if placeholder.len() == 0 { "" } else { placeholder }
+            if placeholder.is_empty() { "" } else { placeholder }
         } else {
             value
         };

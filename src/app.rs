@@ -1,0 +1,152 @@
+
+
+use crate::element::{Element, ElementData};
+use crate::style::{Style, Theme};
+
+pub struct AppState {
+    pub elements: Vec<Element>,
+    pub cursor: usize,
+    pub prev: usize,
+    pub focused: usize,
+    pub general_focused: usize,
+    pub focus_stack: Vec<(usize, usize)>, // стек пар (general, focused)
+    pub theme: Theme,
+    pub overlay: Option<usize>, // modal
+    pub dirty: bool,
+    pub anchor: Option<(usize, u16)>,
+    pub head: Option<(usize, u16)>,
+    pub hover: Option<usize>,
+}
+
+impl AppState {
+    pub fn new() -> Self {
+        let root = Element {
+            id: "root".to_string(),
+            index: 0,
+            data: ElementData::BoxData { is_rounded: false },
+            style: Style::default(),
+            children: Vec::new(),
+            parent: 0,
+            code: None,
+            focus_mode: 0,
+        };
+        let root_index = root.index;
+        Self {
+            elements: vec![root],
+            cursor: root_index,
+            focused: root_index,
+            general_focused: root_index,
+            focus_stack: Vec::new(),
+            prev: root_index,
+            theme: Theme::default(),
+            overlay: None,
+            dirty: true,
+            anchor: None,
+            head: None,
+            hover: None,
+        }
+    }
+
+
+    pub fn push_child(&mut self, mut element: Element) {
+        let idx = self.elements.len();
+        element.index = idx;
+        element.parent = self.cursor;
+        self.elements.push(element);
+        self.elements[self.cursor].children.push(idx);
+        self.prev = self.cursor;
+        self.cursor = idx;
+    }
+    pub fn push_sibling(&mut self, mut element: Element) {
+        let idx = self.elements.len();
+        element.index = idx;
+        let copy = self.cursor;
+        self.cursor_up();
+        element.parent = self.cursor;
+        self.elements.push(element);
+        self.elements[self.cursor].children.push(idx);
+        self.prev = copy;
+        self.cursor = idx;
+    }
+    pub fn delete_element(&mut self, index: usize) {
+        let Some(el) = self.elements.get_mut(index) else { return };
+        el.style.visible = false;
+        if self.focused == index {
+            self.focused = el.parent;
+        }
+    }
+    pub fn update_element(&mut self, mut element: Element) {
+        let idx = element.index;
+        let Some(slot) = self.elements.get_mut(idx) else { return };
+        element.parent = slot.parent;
+        if element.children.is_empty() {
+            element.children = std::mem::take(&mut slot.children);
+        }
+        if element.code.is_none() {
+            element.code = slot.code.take();
+        }
+        *slot = element;
+    }
+    pub fn cursor_up(&mut self) {
+        if self.cursor == 0 { return }
+        self.prev = self.cursor;
+        self.cursor = self.elements[self.cursor].parent;
+    }
+    pub fn cursor_down(&mut self) {
+        if self.elements[self.cursor].children.is_empty() { return }
+        self.prev = self.cursor;
+        self.cursor = self.elements[self.cursor].children[0];
+    }
+    pub fn back_cursor(&mut self) {
+        std::mem::swap(&mut self.cursor, &mut self.prev);
+    }
+
+    pub fn open_general(&mut self, idx: usize) {
+        self.focus_stack.push((self.general_focused, self.focused));
+        self.general_focused = idx;
+        self.focused = self.first_focusable_child(idx);
+    }
+
+    pub fn close_general(&mut self) {
+        let (general, focused) = self.focus_stack.pop().unwrap_or((0, self.focused));
+        self.general_focused = general;
+        self.focused = focused;
+    }
+
+    pub fn set_general(&mut self, idx: usize) {
+        if idx == self.general_focused { return; }
+        self.general_focused = idx;
+        self.focused = self.first_focusable_child(idx);
+    }
+
+    fn first_focusable_child(&self, idx: usize) -> usize {
+        let Some(el) = self.elements.get(idx) else { return self.focused };
+        for &child in &el.children {
+            if self.elements.get(child).is_some_and(|c| c.focus_mode != 0) {
+                return child;
+            }
+        }
+        self.focused
+    }
+
+    pub fn sel_range(&self, el: usize) -> Option<(usize, usize)> {
+        match (self.anchor, self.head) {
+            (Some((ea, a)), Some((eh, b))) if ea == eh && ea == el => {
+                let end = b.max(a) as usize;
+                let end = end.min(self.elements.get(el).map_or(0, |e| e.data.selectable_len()));
+                Some((a.min(b) as usize, end))
+            }
+            _ => None,
+        }
+    }
+}
+
+// паника при ошибке в кулбеке
+pub fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let _ = crossterm::terminal::disable_raw_mode();
+        let _ = crossterm::execute!(std::io::stdout(), crossterm::cursor::Show);
+        default_hook(info);
+    }));
+}
