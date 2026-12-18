@@ -78,10 +78,10 @@ pub struct Renderer {
     front: Buffer,
     rects: Vec<Rect>,
     initialized: bool,
-    last_theme: Option<(Color, Color)>, // (фон, selection_bg) прошлого кадра:
-                                        // смена темы = смена ПАЛИТРЫ, а diff
-                                        // сравнивает значения буфера и маппинг
-                                        // Named-цветов не видит — нужен полный сброс
+    last_theme: Option<Theme>, // тема прошлого кадра: смена ЛЮБОГО поля темы
+                               // (фон, палитра, selection) меняет маппинг
+                               // Named-цветов, а diff сравнивает значения
+                               // буфера и маппинг не видит — нужен полный сброс
 }
 
 impl Default for Renderer {
@@ -111,23 +111,28 @@ impl Renderer {
             self.front = Buffer::new(trm_w, trm_h);
         }
 
-        // тема сменилась: палитра перекрашивает Named-цвета (в т.ч. WHITE у заливки),
-        // но diff сравнивает значения буфера и маппинг не видит -> края экрана
-        // оставались в старой теме. полный сброс: чистый терминал + пустой back,
-        // чтобы diff перекрасил ВСЁ
-        if self.last_theme != Some((theme.background, theme.selection_bg)) {
+        // тема сменилась (любое поле, включая палитру): полный сброс —
+        // чистый терминал + пустой back, чтобы diff перекрасил ВСЁ
+        if self.last_theme.as_ref() != Some(theme) {
             stdout.execute(Clear(ClearType::All))?;
             self.back = Buffer::new(trm_w, trm_h);
-            // и красим ФОН САМОГО ТЕРМИНАЛА (OSC 11): его паддинги лежат за
-            // пределами нашей сетки, без этого у светлой темы по краям
-            // остаётся тёмная рамка терминала
-            if let Color::Rgb(rgb) = theme.background {
+            // и синхронизируем ФОН САМОГО ТЕРМИНАЛА (OSC 11): его паддинги
+            // лежат за пределами нашей сетки. Rgb-фон красим сами, Named =
+            // «верни дефолт терминала» — это OSC 111
+            {
                 use std::io::Write;
-                let _ = stdout.write_all(
-                    format!("\x1b]11;rgb:{:02x}/{:02x}/{:02x}\x1b\\", rgb.r, rgb.g, rgb.b).as_bytes(),
-                );
+                match theme.background {
+                    Color::Rgb(rgb) => {
+                        let _ = stdout.write_all(
+                            format!("\x1b]11;rgb:{:02x}/{:02x}/{:02x}\x1b\\", rgb.r, rgb.g, rgb.b).as_bytes(),
+                        );
+                    }
+                    Color::Named(_) => {
+                        let _ = stdout.write_all(b"\x1b]111\x1b\\");
+                    }
+                }
             }
-            self.last_theme = Some((theme.background, theme.selection_bg));
+            self.last_theme = Some(theme.clone());
         }
 
         //1 заполняем фронт буфер (без stdout)

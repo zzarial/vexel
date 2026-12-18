@@ -129,6 +129,7 @@ pub enum Align {
 // таблица цветовых оверрайдов. ключа нет -> дефолт
 pub type Palette = HashMap<NamedColor, Color>;
 
+#[derive(Clone, PartialEq)]
 pub struct Theme {
     pub background: Color,       // фон всего приложения
     pub palette: Palette,        // юзер переопределяет значения NamedColor
