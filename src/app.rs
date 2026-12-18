@@ -141,6 +141,12 @@ impl AppState {
     }
 }
 
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // паника при ошибке в кулбеке
 pub fn install_panic_hook() {
     let default_hook = std::panic::take_hook();

@@ -97,12 +97,12 @@ fn main() -> io::Result<()> {
     stdout.execute(EnableMouseCapture)?;
     loop {
         tick(&mut app);// покадровые таймеры (on_tick)
-        if poll_event(Duration::from_millis(16)) {
-            if let Some(ev) = read_event() {
-                match ev {
-                    Event::Escape => break,
-                    _ => dispatch(ev, &mut app, &renderer),
-                }
+        if poll_event(Duration::from_millis(16))
+            && let Some(ev) = read_event()
+        {
+            match ev {
+                Event::Escape => break,
+                _ => dispatch(ev, &mut app, &renderer),
             }
         }
         // кадр только когда экран менялся (dirty) или был ресайз

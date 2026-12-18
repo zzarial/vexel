@@ -1,7 +1,8 @@
 use std::time::Duration;
 use crossterm::event::{self, Event as CTEvent, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind, MouseButton};
 
-use crate::{AppState, Element, ElementData};
+use crate::app::AppState;
+use crate::element::{Element, ElementData, FocusCb, KeyCb};
 use crate::layout::content_inset;
 
 #[derive(Clone, PartialEq)]
@@ -349,10 +350,10 @@ pub fn copy_to_clipboard(text: &str) {
     let _ = out.flush();
 }
 
-fn take_focus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
+fn take_focus(app: &mut AppState, target: usize) -> Option<FocusCb> {
     app.elements.get_mut(target)?.code.as_mut()?.on_focus.take()
 }
-fn take_unfocus(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
+fn take_unfocus(app: &mut AppState, target: usize) -> Option<FocusCb> {
     app.elements.get_mut(target)?.code.as_mut()?.on_unfocus.take()
 }
 
@@ -407,15 +408,15 @@ pub fn tick(app: &mut AppState) {
     }
 }
 
-fn take_tick(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(&mut AppState, usize) -> bool>> {
+fn take_tick(app: &mut AppState, target: usize) -> Option<FocusCb> {
     app.elements.get_mut(target)?.code.as_mut()?.on_tick.take()
 }
 
 // колбэк лежит внутри app, а вызывать его надо С app -> take на время вызова
-fn take_key(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState) -> bool>> {
+fn take_key(app: &mut AppState, target: usize) -> Option<KeyCb> {
     app.elements.get_mut(target)?.code.as_mut()?.on_key.take()
 }
-fn take_click(app: &mut AppState, target: usize) -> Option<Box<dyn Fn(Event, &mut AppState) -> bool>> {
+fn take_click(app: &mut AppState, target: usize) -> Option<KeyCb> {
     app.elements.get_mut(target)?.code.as_mut()?.on_click.take()
 }
 

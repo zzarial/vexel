@@ -998,22 +998,22 @@ fn main() -> io::Result<()> {
     stdout.execute(EnableBracketedPaste)?; // вставка: терминал шлёт CTEvent::Paste
     loop {
         tick(&mut app);// таймеры: on_tick сам поднимает app.dirty, если меняет экран
-        if poll_event(Duration::from_millis(16)) {
-            if let Some(ev) = read_event() {
-                match ev {
-                    Event::Escape => {
-                        // dispatch чистит выделение на Esc — main перехватывает
-                        // Esc раньше, повторяем его ветку здесь
-                        app.anchor = None;
-                        app.head = None;
-                        // Esc сначала закрывает модалку, второй Esc выходит
-                        if close_modal_if_open(&mut app) {
-                            continue;
-                        }
-                        break;
+        if poll_event(Duration::from_millis(16))
+            && let Some(ev) = read_event()
+        {
+            match ev {
+                Event::Escape => {
+                    // dispatch чистит выделение на Esc — main перехватывает
+                    // Esc раньше, повторяем его ветку здесь
+                    app.anchor = None;
+                    app.head = None;
+                    // Esc сначала закрывает модалку, второй Esc выходит
+                    if close_modal_if_open(&mut app) {
+                        continue;
                     }
-                    _ => dispatch(ev, &mut app, &renderer),
+                    break;
                 }
+                _ => dispatch(ev, &mut app, &renderer),
             }
         }
         // ресайз тоже должен перерисовать кадр, даже если событий не было

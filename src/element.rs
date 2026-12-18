@@ -86,15 +86,21 @@ pub enum ElementData {
     },
 }
 
+// алиасы сигнатур кулбеков: без них каждый Option<Box<dyn Fn(...)>> — простыня
+pub type KeyCb = Box<dyn Fn(Event, &mut AppState) -> bool>;      // on_key, on_click
+pub type FocusCb = Box<dyn Fn(&mut AppState, usize) -> bool>;    // on_focus, on_unfocus, on_tick, on_select
+pub type RenderCb = Box<dyn Fn(&mut Element) -> bool>;           // on_render
+pub type ChangeCb = Box<dyn Fn(&mut AppState, String) -> bool>;  // on_change
+
 #[derive(Default)]
 pub struct ElementCode {
-    pub on_click: Option<Box<dyn Fn(Event, &mut AppState) -> bool>>,
-    pub on_key: Option<Box<dyn Fn(Event, &mut AppState) -> bool>>,
-    pub on_render: Option<Box<dyn Fn(&mut Element) -> bool>>,
-    pub on_focus: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
-    pub on_unfocus: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
-    pub on_tick: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
-    pub on_select: Option<Box<dyn Fn(&mut AppState, usize) -> bool>>,
-    pub on_change: Option<Box<dyn Fn(&mut AppState, String) -> bool>>,
+    pub on_click: Option<KeyCb>,
+    pub on_key: Option<KeyCb>,
+    pub on_render: Option<RenderCb>,
+    pub on_focus: Option<FocusCb>,
+    pub on_unfocus: Option<FocusCb>,
+    pub on_tick: Option<FocusCb>,
+    pub on_select: Option<FocusCb>,
+    pub on_change: Option<ChangeCb>,
 }
 
