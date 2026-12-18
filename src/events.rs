@@ -14,11 +14,13 @@ pub enum Event {
     MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
     Copy,                              // Ctrl+C: скопировать выделение
     Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
-    Left,                              // каретка влево
-    Right,                             // каретка вправо
+    Left,
+    ShiftLeft,
+    Right,
+    ShiftRight,
     Home,
     End,
-    Delete,                            // удалить символ ПОД кареткой
+    Delete,
     Key(char),
     Enter,
     Tab,
@@ -48,7 +50,11 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Backspace => Some(Event::Backspace),
             KeyCode::Up => Some(Event::Up),
             KeyCode::Down => Some(Event::Down),
+            // модификаторные ветки СТРОГО выше обычных: матч идёт сверху
+            // вниз, и безгвардованная ветка съела бы Shift-вариант
+            KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftLeft),
             KeyCode::Left => Some(Event::Left),    // каретка
+            KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftRight),
             KeyCode::Right => Some(Event::Right),
             KeyCode::Delete => Some(Event::Delete),
             KeyCode::Home => Some(Event::Home),
@@ -91,8 +97,12 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         // 4. все focus_mode=3 — глобальный хвост, страховочная сеть
         // никто не съел — событие умирает
         Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right
-        | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down 
+        | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
         | Event::Home | Event::End | Event::Paste(_) => {
+            // «обычная» клавиша схлопывает выделение (как в редакторах):
+            // сдвиг каретки, ввод текста — выделение умирает
+            app.anchor = None;
+            app.head = None;
             if call_on_key(app, 0, event.clone()) { return; } // root: без самофокуса
             if chain_general(app, event.clone()) { return; }
             // focused вне general — его спрашивают последним из живых
@@ -130,6 +140,27 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
                 app.anchor = None;
                 app.head = None;
                 do_click(app, r, x, y, Event::Click { x, y });
+            }
+        }
+        // Shift+Left/Right: клавиатурное выделение. Выделение живёт в
+        // AppState (anchor/head), поэтому им управляет dispatch, а не элемент.
+        // 1) выделения не было — anchor сажается в каретку фокусного инпута
+        // 2) head едет на один символ с clamp в [0, selectable_len]
+        // 3) каретка элемента, где сидит head, следует за ним
+        Event::ShiftLeft | Event::ShiftRight => {
+            let step: i16 = if matches!(event, Event::ShiftLeft) { -1 } else { 1 };
+            if app.head.is_none() {
+                let ElementData::InputData { caret, .. } = &app.elements[app.focused].data
+                    else { return }; // фокус не в инпуте — выделение не с чего начинать
+                app.anchor = Some((app.focused, *caret as u16));
+                app.head = Some((app.focused, *caret as u16));
+            }
+            let Some((el, pos)) = app.head else { return };
+            let limit = app.elements[el].data.selectable_len() as i16;
+            let new_pos = (pos as i16 + step).clamp(0, limit) as u16;
+            app.head = Some((el, new_pos));
+            if let ElementData::InputData { caret, .. } = &mut app.elements[el].data {
+                *caret = new_pos as usize;
             }
         }
         // Ctrl+C: копировать текущее выделение (как MouseUp, но без клика)

@@ -20,14 +20,14 @@ impl Element {
             on_key: Some(Box::new(move |event: Event, app: &mut AppState| {
                 let Some(index) = app.elements.iter().position(|e| e.id == el_id) else { return false };
                 let (eaten, changed) = match event {
-                    Event::Key(c)    => { app.elements[index].data.input_insert(c); (true, true) }
-                    Event::Backspace => { app.elements[index].data.input_backspace(); (true, true) }
-                    Event::Delete    => { app.elements[index].data.input_delete(); (true, true) }
-                    Event::Paste(t)  => { app.elements[index].data.input_paste(&t); (true, true) }
-                    Event::Left      => { app.elements[index].data.input_caret_left(); (true, false) }
-                    Event::Right     => { app.elements[index].data.input_caret_right(); (true, false) }
-                    Event::Home      => { app.elements[index].data.input_caret_home(); (true, false ) }
-                    Event::End       => { app.elements[index].data.input_caret_end(); (true, false ) }
+                    Event::Key(c)     => { app.elements[index].data.input_insert(c); (true, true) }
+                    Event::Backspace  => { app.elements[index].data.input_backspace(); (true, true) }
+                    Event::Delete     => { app.elements[index].data.input_delete(); (true, true) }
+                    Event::Paste(t)   => { app.elements[index].data.input_paste(&t); (true, true) }
+                    Event::Left       => { app.elements[index].data.input_caret_left(); (true, false) }
+                    Event::Right      => { app.elements[index].data.input_caret_right(); (true, false) }
+                    Event::Home       => { app.elements[index].data.input_caret_home(); (true, false ) }
+                    Event::End        => { app.elements[index].data.input_caret_end(); (true, false ) }
                     _ => (false, false), 
                 };
                 if !eaten { return false; }
