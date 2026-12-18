@@ -8,8 +8,6 @@ mod input;
 mod list;
 mod style;
 
-// розетка: типы переехали в модули, но публичный API остаётся доступным
-// и как vexel::Element, и как crate::Element — consumers не ломаются
 pub use app::{install_panic_hook, AppState};
 pub use element::{clone_element, Element, ElementCode, ElementData};
 pub use events::Event;

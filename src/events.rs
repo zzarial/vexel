@@ -15,6 +15,8 @@ pub enum Event {
     Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
     Left,                              // каретка влево
     Right,                             // каретка вправо
+    Home,
+    End,
     Delete,                            // удалить символ ПОД кареткой
     Key(char),
     Enter,
@@ -48,6 +50,8 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Left => Some(Event::Left),    // каретка
             KeyCode::Right => Some(Event::Right),
             KeyCode::Delete => Some(Event::Delete),
+            KeyCode::Home => Some(Event::Home),
+            KeyCode::End => Some(Event::End),
             // Ctrl+V как клавиша игнорируется: содержимое клипборда приложению
             // недоступно, терминал шлёт его отдельным событием (см. Paste ниже).
             // Включить: EnableBracketedPaste в main-цикле
@@ -86,8 +90,8 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &crate::render::Renderer) {
         // 4. все focus_mode=3 — глобальный хвост, страховочная сеть
         // никто не съел — событие умирает
         Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right
-        | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
-        | Event::Paste(_) => {
+        | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down 
+        | Event::Home | Event::End | Event::Paste(_) => {
             if call_on_key(app, 0, event.clone()) { return; } // root: без самофокуса
             if chain_general(app, event.clone()) { return; }
             // focused вне general — его спрашивают последним из живых

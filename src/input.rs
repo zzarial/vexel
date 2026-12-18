@@ -26,6 +26,8 @@ impl Element {
                     Event::Paste(t)  => { app.elements[index].data.input_paste(&t); (true, true) }
                     Event::Left      => { app.elements[index].data.input_caret_left(); (true, false) }
                     Event::Right     => { app.elements[index].data.input_caret_right(); (true, false) }
+                    Event::Home      => { app.elements[index].data.input_caret_home(); (true, false ) }
+                    Event::End       => { app.elements[index].data.input_caret_end(); (true, false ) }
                     _ => (false, false), 
                 };
                 if !eaten { return false; }
@@ -88,7 +90,14 @@ impl ElementData {
         let ElementData::InputData { value, caret, .. } = self else { return };
         *caret = (*caret + 1).min(value.chars().count());
     }
-
+    pub fn input_caret_home(&mut self) {
+        let ElementData::InputData { caret, .. } = self else { return };
+        *caret = 0;
+    }
+    pub fn input_caret_end(&mut self) {
+        let ElementData::InputData { value, caret, .. } = self else { return };
+        *caret = value.chars().count() + 1;
+    }
     // вставить текст в позицию каретки (paste, скрипты, всё что угодно)
     pub fn input_paste(&mut self, text: &str) {
         let ElementData::InputData { value, caret, .. } = self else { return };
