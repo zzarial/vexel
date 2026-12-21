@@ -1,4 +1,5 @@
 use crate::app::AppState;
+use crate::element::FocusMode;
 use super::Event;
 use super::callbacks::call_on_key;
 
@@ -10,7 +11,7 @@ fn collect_children(app: &AppState, index: usize, out: &mut Vec<usize>) {
     for &child in &app.elements[index].children {
         let el = &app.elements[child];
         if !el.style.visible { continue; } // скрытая ветка не участвует в роутинге
-        if el.focus_mode == 3 { continue; }
+        if el.focus_mode == FocusMode::Chain { continue; }
         collect_children(app, child, out);
         out.push(child);
     }
@@ -53,7 +54,7 @@ fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
     for &child in &el.children {
         collect_tail(app, child, out);
     }
-    if el.focus_mode == 3 { out.push(index); }
+    if el.focus_mode == FocusMode::Chain { out.push(index); }
 }
 
 // ── каскад: активный регион, первый съевший останавливает ──

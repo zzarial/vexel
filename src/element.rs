@@ -2,6 +2,22 @@ use crate::app::AppState;
 use crate::events::Event;
 use crate::style::Style;
 
+// фокусная политика элемента: кого трогает мышь и клавиатурный каскад
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FocusMode {
+    None,  // мышь и каскад игнорируют
+    Click, // фокус по клику
+    Move,  // фокус по наведению (hover)
+    Chain, // глобальный хвост каскада: страховочная сеть
+}
+
+// каретка инпута: Hidden не рисуем, OnFocus рисуем у сфокусированного
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CaretMode {
+    OnFocus,
+    Hidden,
+}
+
 pub struct Element {
     pub id: String,
     pub index: usize,
@@ -10,7 +26,7 @@ pub struct Element {
     pub children: Vec<usize>,
     pub parent: usize,
     pub code: Option<ElementCode>,
-    pub focus_mode: u8,// o - none, 1 - click, 2 - move, 3 - хвост цепочки
+    pub focus_mode: FocusMode,
 }
 
 impl Element {
@@ -23,7 +39,7 @@ impl Element {
             children: Vec::new(),
             parent: 0,
             code: None,
-            focus_mode: 0,
+            focus_mode: FocusMode::None,
         }
     }
   
@@ -39,12 +55,12 @@ impl Element {
     // большой контейнер со скруглёнными углами ╭╮╰╯
     pub fn container_rounded(id: &str, style: Style) -> Self {
         let mut el = Self::new(id, ElementData::BoxData { is_rounded: true }, style);
-        el.focus_mode = 2; // move: hover двигает фокус; подсветка рамки — через on_focus/on_unfocus
+        el.focus_mode = FocusMode::Move; // hover двигает фокус; подсветка рамки — через on_focus/on_unfocus
         el
     }
     pub fn button(id: &str, label: &str, style: Style) -> Self {
         let mut el = Self::new(id, ElementData::ButtonData { label: label.to_string() }, style);
-        el.focus_mode = 1; // фокус по клику
+        el.focus_mode = FocusMode::Click; // фокус по клику
         el
     }
 }
@@ -72,8 +88,7 @@ pub enum ElementData {
         placeholder: String,
         value: String,
         caret: usize,       // позиция курсора в символах value
-        caret_mode: usize,  // 0 выключена | 1 включена, при фокусе не показываем каретку |
-                            // 2 зависит от фокуса окна  динамическая
+        caret_mode: CaretMode,
         max_width: usize,
         max_height: usize,
         direction_expansion: i8, // 0 no expansion, 1 down, 2 rigth, 3 rigth + down

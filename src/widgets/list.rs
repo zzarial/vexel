@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::element::{Element, ElementCode, ElementData};
+use crate::element::{Element, ElementCode, ElementData, FocusMode};
 use crate::events::Event;
 use crate::style::Style;
 
@@ -9,7 +9,7 @@ impl Element {
             items: items.iter().map(|s| s.to_string()).collect(),
             selected: 0,
         }, style);
-        el.focus_mode = 0;
+        el.focus_mode = FocusMode::None;
         let el_id = id.to_string();
         el.code = Some(ElementCode {
             on_key: Some(Box::new(move |event: Event, app: &mut AppState| {

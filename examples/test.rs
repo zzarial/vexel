@@ -24,8 +24,8 @@ use crossterm::{
 use vexel::events::{close_overlay, dispatch, poll_event, read_event, tick};
 use vexel::render::Renderer;
 use vexel::{
-    clone_element, Align, AppState, Border, Color, Element, ElementCode, ElementData, Event, NamedColor,
-    Position, Rgb, Style, TextStyle,
+    clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
+    Event, FocusMode, NamedColor, Position, Rgb, Style, TextStyle,
 };
 
 // ───────────── хелперы для работы с состоянием ─────────────
@@ -537,9 +537,6 @@ fn open_modal(app: &mut AppState) {
                 }
                 let n = elapsed.get() + 1;
                 elapsed.set(n);
-                if n >= 300 {
-                    close_overlay(app);
-                }
                 false // таймер не потребляет событий ввода
             })),
             ..Default::default()
@@ -579,11 +576,11 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // 4 инпута = 4 режима direction_expansion + 4 caret_mode + focus_mode:
-    // down   = expansion 1, caret 1, focus 2 (move — фокус по НАВЕДЕНИЮ)
-    // right  = expansion 2, caret 2, focus 2 (move — фокус по НАВЕДЕНИЮ)
-    // both   = expansion 3, caret 3, focus 1 (click)
-    // none   = expansion 0, caret 4, focus 1 (click)
+    // 4 инпута = 4 режима direction_expansion + caret_mode + focus_mode:
+    // down   = expansion 1, caret Hidden,  focus Move  (фокус по НАВЕДЕНИЮ)
+    // right  = expansion 2, caret OnFocus, focus Move  (фокус по НАВЕДЕНИЮ)
+    // both   = expansion 3, caret OnFocus, focus Click
+    // none   = expansion 0, caret OnFocus, focus Click
     // margin 1 — щель между соседями в потоке. Редактирование СИСТЕМНОЕ:
     // дефолтный on_key инпута (из Element::input) печатает/стирает в каретку,
     // колбэк не нужен. Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
@@ -597,11 +594,11 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     });
     if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_down.data {
-        *caret_mode = 1;
+        *caret_mode = CaretMode::Hidden;
         *max_width = 26;
         *max_height = 4;
     }
-    input_down.focus_mode = 2; // move: hover фокусирует
+    input_down.focus_mode = FocusMode::Move; // hover фокусирует
     app.push_child(input_down);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -614,11 +611,11 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     });
     if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_right.data {
-        *caret_mode = 2;
+        *caret_mode = CaretMode::OnFocus;
         *max_width = 26;
         *max_height = 6;
     }
-    input_right.focus_mode = 2; // move: hover фокусирует
+    input_right.focus_mode = FocusMode::Move; // hover фокусирует
     app.push_child(input_right);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -631,11 +628,11 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     });
     if let ElementData::InputData { caret_mode, max_width, max_height, .. } = &mut input_both.data {
-        *caret_mode = 3;
+        *caret_mode = CaretMode::OnFocus;
         *max_width = 26;
         *max_height = 4;
     }
-    input_both.focus_mode = 1; // click
+    input_both.focus_mode = FocusMode::Click; // click
     app.push_child(input_both);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
@@ -648,9 +645,9 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     });
     if let ElementData::InputData { caret_mode, .. } = &mut input_none.data {
-        *caret_mode = 4;
+        *caret_mode = CaretMode::OnFocus;
     }
-    input_none.focus_mode = 1; // click
+    input_none.focus_mode = FocusMode::Click; // click
     app.push_child(input_none);
 }
 

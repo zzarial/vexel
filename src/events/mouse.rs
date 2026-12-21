@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::element::ElementData;
+use crate::element::{ElementData, FocusMode};
 use crate::render::Renderer;
 use super::Event;
 use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_unfocus};
@@ -16,10 +16,10 @@ pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_even
             app.set_general(target);
             return;
         }
-        let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
-        if mode == 0 { return; } // мёртв для мыши: ни фокуса, ни on_click
-        // клик двигает фокус только у mode 1
-        if mode == 1 && app.focused != target {
+        let mode = app.elements.get(target).map_or(FocusMode::None, |el| el.focus_mode);
+        if mode == FocusMode::None { return; } // мёртв для мыши: ни фокуса, ни on_click
+        // клик двигает фокус только у Click
+        if mode == FocusMode::Click && app.focused != target {
             let old = app.focused;
             call_on_unfocus(app, old);
             bubble_unfocus(app, old);
@@ -82,12 +82,12 @@ pub(crate) fn hover(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
         //    НЕ-контейнеры. контейнер, забрав focused, сталкивал бы печать
         //    в первый инпут поддерева (правило замены) — подсветка бокса
         //    и без этого работает через app.hover, focused ему не нужен
-        let mode = app.elements.get(target).map_or(0, |el| el.focus_mode);
+        let mode = app.elements.get(target).map_or(FocusMode::None, |el| el.focus_mode);
         let is_container = matches!(
             app.elements.get(target).map(|e| &e.data),
             Some(ElementData::BoxData { .. })
         );
-        if mode == 2 && !is_container && app.focused != target {
+        if mode == FocusMode::Move && !is_container && app.focused != target {
             let old = app.focused;
             call_on_unfocus(app, old);
             bubble_unfocus(app, old);

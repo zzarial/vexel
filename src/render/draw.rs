@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::element::{Element, ElementData};
+use crate::element::{CaretMode, Element, ElementData};
 use crate::layout::{content_inset, Rect};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
@@ -175,7 +175,7 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
         // каретка: инверсия ячейки под курсором (фон = цвет текста, символ = цвет
         // фона); за концом текста — блочный пробел. рисуется каждый кадр:
         // рендер пересобирает буфер целиком
-        if *caret_mode != 1 && app.focused == el.index {
+        if *caret_mode != CaretMode::Hidden && app.focused == el.index {
             let c = (*caret).min(text.chars().count());
             let (row, col) = (c / line_len, c % line_len);
             if row < rows {

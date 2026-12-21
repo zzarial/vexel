@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::element::{Element, ElementCode, ElementData};
+use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode};
 use crate::events::Event;
 use crate::style::Style;
 
@@ -9,12 +9,12 @@ impl Element {
             placeholder: placeholder.to_string(),
             value: String::new(),
             caret: 0,
-            caret_mode: 1,
+            caret_mode: CaretMode::Hidden,
             max_width: 10,
             max_height: 4,
             direction_expansion: expansion as i8,
         }, style);
-        el.focus_mode = 1; // фокус по клику
+        el.focus_mode = FocusMode::Click; // фокус по клику
         let el_id = id.to_string();
         el.code = Some(ElementCode {
             on_key: Some(Box::new(move |event: Event, app: &mut AppState| {

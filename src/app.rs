@@ -1,6 +1,6 @@
 
 
-use crate::element::{Element, ElementData};
+use crate::element::{Element, ElementData, FocusMode};
 use crate::style::{Style, Theme};
 
 pub struct AppState {
@@ -28,7 +28,7 @@ impl AppState {
             children: Vec::new(),
             parent: 0,
             code: None,
-            focus_mode: 0,
+            focus_mode: FocusMode::None,
         };
         let root_index = root.index;
         Self {
@@ -122,7 +122,7 @@ impl AppState {
     fn first_focusable_child(&self, idx: usize) -> usize {
         let Some(el) = self.elements.get(idx) else { return self.focused };
         for &child in &el.children {
-            if self.elements.get(child).is_some_and(|c| c.focus_mode != 0) {
+            if self.elements.get(child).is_some_and(|c| c.focus_mode != FocusMode::None) {
                 return child;
             }
         }
