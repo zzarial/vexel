@@ -3,8 +3,6 @@ use crate::element::FocusMode;
 use super::Event;
 use super::callbacks::call_on_key;
 
-// ── цепочка клавиатурных событий: шаг 2 и шаг 4 ──
-
 // кандидаты шага 2: дети general в глубину, порядок объявления = приоритет.
 // сам general не спрашивается (только дети); mode-3 не участвует — его место в хвосте
 fn collect_children(app: &AppState, index: usize, out: &mut Vec<usize>) {
@@ -56,8 +54,6 @@ fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
     }
     if el.focus_mode == FocusMode::Chain { out.push(index); }
 }
-
-// ── каскад: активный регион, первый съевший останавливает ──
 
 // «обычная» клавиша схлопывает выделение (как в редакторах):
 // сдвиг каретки, ввод текста — выделение умирает

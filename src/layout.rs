@@ -1,7 +1,7 @@
 use crate::{AppState, Element, ElementData, Align, Position};
 
 #[derive(Clone, Copy)]
-pub struct Rect {//прямоугольник
+pub struct Rect {
     pub x: u16,
     pub y: u16,
     pub w: u16,
@@ -15,7 +15,7 @@ pub fn measure_tree(app: &AppState, trm_w: u16, trm_h: u16) -> Vec<Rect> {
     rects
 }
 
-// Some -> зажать по доступной зоне, None -> макимум - margin
+// Some -> зажать по доступной зоне, None -> максимум - margin
 fn size_of(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
     let is_input = matches!(el.data, ElementData::InputData { .. });
     if is_input {
@@ -44,7 +44,6 @@ pub fn measure(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
 fn walk(app: &AppState, el: &Element, px: u16, py: u16, avail_w: u16, avail_h: u16, rects: &mut Vec<Rect>) {
     if !el.style.visible { return; } // скрытый не рисуется и места в потоке не занимает
 
-    // 1 координаты и размер
     let margin = el.style.margin;
 
     // центр: сначала мерим по всей зоне (сдвига ещё нет), потом ставим
@@ -73,7 +72,6 @@ fn walk(app: &AppState, el: &Element, px: u16, py: u16, avail_w: u16, avail_h: u
             (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
         };
 
-        // шаг 2 сколько места осталось
         let shifted_right = x.saturating_sub(px); // сколько колонок занято слева от элемента
         let shifted_down = y.saturating_sub(py);  // сколько строк занято над элементом
         let free_w = avail_w.saturating_sub(shifted_right);
@@ -83,12 +81,10 @@ fn walk(app: &AppState, el: &Element, px: u16, py: u16, avail_w: u16, avail_h: u
         (x, y, w, h)
     };
 
-    // шаг 4: запись
     let idx = el.index;
     if idx >= rects.len() { return; } // защита от кривого дерева
     rects[idx] = Rect { x, y, w, h, index: idx };
 
-    // шаг 5: дети
     // контентная зона = box - padding * 2
     let inset = content_inset(el);
     let inner_x = x.saturating_add(inset);

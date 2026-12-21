@@ -98,7 +98,6 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
         app.head = None;
     }
     match event {
-        // ── клавиатура: цепочка из 4 шагов ──
         Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right
         | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
         | Event::Home | Event::End | Event::Paste(_) => keyboard::cascade(app, event),

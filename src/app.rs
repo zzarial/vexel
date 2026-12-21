@@ -166,7 +166,7 @@ impl Default for AppState {
     }
 }
 
-// паника при ошибке в кулбеке
+// паника при ошибке в колбеке
 pub fn install_panic_hook() {
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {

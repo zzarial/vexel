@@ -84,7 +84,7 @@ impl ElementData {
 
     pub fn input_caret_left(&mut self) {
         let ElementData::InputData { caret, .. } = self else { return };
-        *caret = caret.saturating_sub(1); // caret: &mut usize, метод сам дернет
+        *caret = caret.saturating_sub(1);
     }
     pub fn input_caret_right(&mut self) {
         let ElementData::InputData { value, caret, .. } = self else { return };

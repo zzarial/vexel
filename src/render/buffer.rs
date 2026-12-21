@@ -1,7 +1,7 @@
 use crate::style::Color;
 
 #[derive(Clone, Copy, PartialEq)]
-pub struct Cell {//символ
+pub struct Cell {
     pub ch: char,
     pub fg: Color,
     pub bg: Option<Color>,
@@ -39,7 +39,7 @@ impl Buffer {
 }
 
 // разница между кадрами: только изменившиеся ячейки
-pub fn diff(old: &Buffer, new: &Buffer) -> Vec<(u16, u16, Cell)> {//сравнение прошлого и текущего кадров
+pub fn diff(old: &Buffer, new: &Buffer) -> Vec<(u16, u16, Cell)> {
     let mut out = Vec::new();
     if new.width == 0 { return out; } // деление на ширину ниже
     // буферы разного размера бывают только сразу после ресайза, render их сбрасывает

@@ -4,8 +4,6 @@ use crate::layout::content_inset;
 use crate::render::Renderer;
 use super::Event;
 
-// ── выделение текста ──
-
 // текст выделения (уже с обрезанным хвостом) или None:
 // нет выделения / пустое / одни пробелы
 pub(crate) fn selection_text(app: &AppState) -> Option<String> {
@@ -81,7 +79,6 @@ pub(crate) fn copy_selection(app: &mut AppState) {
     }
 }
 
-// ── буфер обмена через OSC 52 ──
 // escape-последовательность: терминал сам кладёт текст в клипборд (работает и по ssh)
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

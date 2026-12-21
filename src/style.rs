@@ -13,8 +13,8 @@ pub struct Style {
     pub background: Option<Color>,
     pub border: Option<Border>,
     pub text_style: TextStyle,//жирность/курсив/подчёркивание
-    pub padding: u16,//внутреннй отсуп
-    pub margin: u16,//внешний отсуп
+    pub padding: u16,//внутренний отступ
+    pub margin: u16,//внешний отступ
     pub visible: bool,
 }
 
@@ -152,7 +152,7 @@ impl Theme {
         *self.palette.get(&c).unwrap_or(&Color::Named(c))
     }
 
-    // приглушённая в2wерсия цвета
+    // приглушённая версия цвета
     pub fn muted(&self, c: Color) -> Color {
         blend(self.to_rgb(c, 128), Rgb { r: 255, g: 255, b: 255 })
     }

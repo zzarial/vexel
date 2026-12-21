@@ -30,7 +30,7 @@ pub struct Element {
 }
 
 impl Element {
-    pub(crate) fn new(id: &str, data: ElementData, style: Style) -> Self {//custom
+    pub(crate) fn new(id: &str, data: ElementData, style: Style) -> Self {
         Self {
             id: id.to_string(),
             index: 0,
