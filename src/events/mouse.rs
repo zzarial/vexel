@@ -5,22 +5,10 @@ use super::Event;
 use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_unfocus};
 use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, selection_text};
 
-// бывшая ветка Click: hit_test, оверлей, смена фокуса, on_click
+// бывшая ветка Click: hit_test, смена фокуса, on_click.
+// модалку НЕ закрываем мимо-кликом: только Esc или кнопка закрытия
 pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_event: Event) {
-    let target = r.hit_test(x, y);
-
-    if let Some(overlay) = app.overlay {
-        let inside = match target {
-            Some(t) => app.is_inside(t, overlay),
-            None => false,
-        };
-        if !inside {
-            close_overlay(app);
-            return;
-        }
-    }
-
-    if let Some(target) = target {
+    if let Some(target) = r.hit_test(x, y) {
         // контейнер: клик = сменить активный регион (general). стек не трогаем —
         // это не модалка; повторный клик по текущему региону — no-op.
         // root — тоже контейнер: клик по пустому месту возвращает регион на весь экран
