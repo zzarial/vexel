@@ -4,9 +4,8 @@ pub mod render;
 
 mod app;
 mod element;
-mod input;
-mod list;
 mod style;
+mod widgets;
 
 pub use app::{install_panic_hook, AppState};
 pub use element::{clone_element, Element, ElementCode, ElementData};
