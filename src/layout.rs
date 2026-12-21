@@ -1,5 +1,13 @@
 use crate::{AppState, Element, ElementData, Align, Position};
-use crate::render::Rect;
+
+#[derive(Clone, Copy)]
+pub struct Rect {//прямоугольник
+    pub x: u16,
+    pub y: u16,
+    pub w: u16,
+    pub h: u16,
+    pub index: usize,
+}
 
 pub fn measure_tree(app: &AppState, trm_w: u16, trm_h: u16) -> Vec<Rect> {
     let mut rects = vec![Rect { x: 0, y: 0, w: 0, h: 0, index: 0 }; app.elements.len()];

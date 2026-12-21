@@ -1,0 +1,191 @@
+use std::io::{self, Write};
+use crate::app::AppState;
+use crate::layout::{measure_tree, Rect};
+use crate::style::{Color, NamedColor, Theme};
+
+use crossterm::{
+    cursor::{MoveTo, Hide, Show},
+    style::{Color as CTColor, Print, SetForegroundColor, SetBackgroundColor, SetAttribute, Attribute},
+    terminal::{self, Clear, ClearType, enable_raw_mode, disable_raw_mode},
+    ExecutableCommand, QueueableCommand,
+};
+
+mod buffer;
+mod draw;
+
+pub use buffer::{diff, Buffer, Cell};
+
+use draw::draw_element;
+
+// владеет бек буфером между кадрами
+pub struct Renderer {
+    back: Buffer,
+    front: Buffer,
+    rects: Vec<Rect>,
+    initialized: bool,
+    last_theme: Option<Theme>, // тема прошлого кадра: смена ЛЮБОГО поля темы
+                               // (фон, палитра, selection) меняет маппинг
+                               // Named-цветов, а diff сравнивает значения
+                               // буфера и маппинг не видит — нужен полный сброс
+}
+
+impl Default for Renderer {
+    fn default() -> Self { Self::new() }
+}
+
+impl Renderer {
+    pub fn new() -> Self {
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), rects: Vec::new(), initialized: false, last_theme: None }
+    }
+
+    pub fn render(&mut self, app: &AppState) -> io::Result<()> {
+        let mut stdout = io::stdout();
+
+        if !self.initialized {
+            enable_raw_mode()?;
+            stdout.execute(Hide)?;
+            self.initialized = true;
+        }
+
+        let (trm_w, trm_h) = terminal::size()?;
+        let theme = &app.theme;
+        //ресайз терминала. буферы несовместимы, полный сброс
+        if self.back.width != trm_w || self.back.height != trm_h {
+            stdout.execute(Clear(ClearType::All))?;
+            self.back = Buffer::new(trm_w, trm_h);
+            self.front = Buffer::new(trm_w, trm_h);
+        }
+
+        // тема сменилась (любое поле, включая палитру): полный сброс —
+        // чистый терминал + пустой back, чтобы diff перекрасил ВСЁ
+        if self.last_theme.as_ref() != Some(theme) {
+            stdout.execute(Clear(ClearType::All))?;
+            self.back = Buffer::new(trm_w, trm_h);
+            // и синхронизируем ФОН САМОГО ТЕРМИНАЛА (OSC 11): его паддинги
+            // лежат за пределами нашей сетки. Rgb-фон красим сами, Named =
+            // «верни дефолт терминала» — это OSC 111
+            {
+                use std::io::Write;
+                match theme.background {
+                    Color::Rgb(rgb) => {
+                        let _ = stdout.write_all(
+                            format!("\x1b]11;rgb:{:02x}/{:02x}/{:02x}\x1b\\", rgb.r, rgb.g, rgb.b).as_bytes(),
+                        );
+                    }
+                    Color::Named(_) => {
+                        let _ = stdout.write_all(b"\x1b]111\x1b\\");
+                    }
+                }
+            }
+            self.last_theme = Some(theme.clone());
+        }
+
+        //1 заполняем фронт буфер (без stdout)
+        self.front.cells.fill(Cell { ch: ' ', fg: Color::WHITE, bg: Some(theme.background), ..Default::default() });
+        self.rects = measure_tree(app, trm_w, trm_h);
+        let root = &app.elements[0];
+        draw_element(&mut self.front, &self.rects, app, root);
+
+        //2 сравнение буферов, в stdout уезжает только разница
+        // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
+        let mut last_fg: Option<Color> = None;
+        let mut last_bg: Option<Option<Color>> = None;
+        for (x, y, cell) in diff(&self.back, &self.front) {
+            stdout.queue(MoveTo(x, y))?;
+            if last_fg != Some(cell.fg) {
+                stdout.queue(SetForegroundColor(to_ct(cell.fg, theme)))?;
+                last_fg = Some(cell.fg);
+            }
+            // без фона в терминале останется фон предыдущей ячейки, поэтому None = Reset
+            if last_bg != Some(cell.bg) {
+                match cell.bg {
+                    Some(bg) => { stdout.queue(SetBackgroundColor(to_ct(bg, theme)))?; }
+                    None => { stdout.queue(SetBackgroundColor(CTColor::Reset))?; }
+                }
+                last_bg = Some(cell.bg);
+            }
+            // атрибуты: включаем → печатаем → сбрасываем (иначе залипнут на следующие ячейки)
+            if cell.bold { stdout.queue(SetAttribute(Attribute::Bold))?; }
+            if cell.italic { stdout.queue(SetAttribute(Attribute::Italic))?; }
+            if cell.underline { stdout.queue(SetAttribute(Attribute::Underlined))?; }
+            stdout.queue(Print(cell.ch))?;
+            if cell.bold || cell.italic || cell.underline {
+                stdout.queue(SetAttribute(Attribute::Reset))?;
+                last_fg = None;// Reset сбросил и цвета
+                last_bg = None;
+            }
+        }
+        stdout.flush()?;
+
+        //3 свап: фронт становится бек буфером
+        std::mem::swap(&mut self.back, &mut self.front);
+        Ok(())
+    }
+    // ресайз терминала: сравнить текущий размер с прошлым. дешёвый ioctl-запрос,
+    // вызывается каждый оборот цикла ДО проверки dirty
+    pub fn size_changed(&self) -> bool {
+        match terminal::size() {
+            Ok((w, h)) => self.back.width != w || self.back.height != h,
+            Err(_) => false,
+        }
+    }
+
+    // Rect элемента по индексу (нужен выделению: перевод мыши в позицию символа)
+    pub fn rect_of(&self, index: usize) -> Option<Rect> {
+        self.rects.get(index).copied()
+    }
+
+    pub fn hit_test(&self, x: u16, y: u16) -> Option<usize> {
+        let (x, y) = (x as u32, y as u32);//u32: x+w может переполнить u16
+        for r in self.rects.iter().rev() {
+            if x >= r.x as u32 && x < r.x as u32 + r.w as u32 && y >= r.y as u32 && y < r.y as u32 + r.h as u32 {
+                return Some(r.index);
+            }
+        }
+        None
+    }
+}
+
+// терминал возвращается в нормальное состояние даже при панике
+impl Drop for Renderer {
+    fn drop(&mut self) {
+        if !self.initialized { return; }
+        let mut stdout = io::stdout();
+        let _ = disable_raw_mode();
+        let _ = stdout.execute(Show);
+        // вернуть терминалу его собственный фон (мы красили его через OSC 11)
+        use std::io::Write;
+        let _ = stdout.write_all(b"\x1b]111\x1b\\");
+        let _ = stdout.flush();
+    }
+}
+
+//named через тему: юзерская палитра перекрывает дефолт. Rgb идёт как есть
+fn to_ct(c: Color, theme: &Theme) -> CTColor {
+    let c = match c {
+        Color::Rgb(_) => c,
+        Color::Named(n) => theme.color(n),
+    };
+    match c {
+        Color::Rgb(rgb) => CTColor::Rgb { r: rgb.r, g: rgb.g, b: rgb.b },
+        Color::Named(n) => match n {
+            NamedColor::Black => CTColor::Black,
+            NamedColor::Red => CTColor::DarkRed,
+            NamedColor::Green => CTColor::DarkGreen,
+            NamedColor::Yellow => CTColor::DarkYellow,
+            NamedColor::Blue => CTColor::DarkBlue,
+            NamedColor::Magenta => CTColor::DarkMagenta,
+            NamedColor::Cyan => CTColor::DarkCyan,
+            NamedColor::White => CTColor::Grey,
+            NamedColor::BrightBlack => CTColor::DarkGrey,
+            NamedColor::BrightRed => CTColor::Red,
+            NamedColor::BrightGreen => CTColor::Green,
+            NamedColor::BrightYellow => CTColor::Yellow,
+            NamedColor::BrightBlue => CTColor::Blue,
+            NamedColor::BrightMagenta => CTColor::Magenta,
+            NamedColor::BrightCyan => CTColor::Cyan,
+            NamedColor::BrightWhite => CTColor::White,
+            NamedColor::Muted => CTColor::Rgb { r: 0x4f, g: 0x5f, b: 0x76 },
+        },
+    }
+}
