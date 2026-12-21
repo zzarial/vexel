@@ -129,6 +129,25 @@ impl AppState {
         self.focused
     }
 
+    // целевой элемент лежит внутри поддерева ancestor?
+    pub(crate) fn is_inside(&self, mut current: usize, ancestor: usize) -> bool {
+        loop {
+            if current == ancestor { return true; }
+            let parent = self.elements[current].parent;
+            if parent == current { return false; } // дошли до root — клик был мимо
+            current = parent;
+        }
+    }
+
+    // скрыть поддерево целиком (delete_element = visible=false)
+    pub(crate) fn hide_subtree(&mut self, index: usize) {
+        let children = self.elements[index].children.clone();
+        self.delete_element(index);
+        for child in children {
+            self.hide_subtree(child);
+        }
+    }
+
     pub fn sel_range(&self, el: usize) -> Option<(usize, usize)> {
         match (self.anchor, self.head) {
             (Some((ea, a)), Some((eh, b))) if ea == eh && ea == el => {
