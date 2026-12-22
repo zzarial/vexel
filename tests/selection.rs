@@ -1,5 +1,5 @@
-use super::delete_selection;
-use crate::{AppState, Element, ElementData, InputExpansion, Style};
+use vexel::events::delete_selection;
+use vexel::{AppState, Element, ElementData, InputExpansion, Style};
 
 fn input_app(value: &str) -> (AppState, usize) {
     let mut app = AppState::new();

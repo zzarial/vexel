@@ -11,7 +11,7 @@ mod selection;
 
 pub use callbacks::tick;
 pub use mouse::close_overlay;
-pub use selection::copy_to_clipboard;
+pub use selection::{copy_to_clipboard, delete_selection};
 
 #[derive(Clone, PartialEq)]
 pub enum Event {

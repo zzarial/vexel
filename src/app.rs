@@ -177,5 +177,3 @@ pub fn install_panic_hook() {
 }
 
 
-#[cfg(test)]
-mod tests;

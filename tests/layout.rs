@@ -1,6 +1,5 @@
-use super::{content_inset, measure, measure_tree};
-use crate::{AppState, Element, InputExpansion};
-use crate::style::{Border, Style};
+use vexel::layout::{content_inset, measure, measure_tree};
+use vexel::{AppState, Border, Color, Element, InputExpansion, Style};
 
 #[test]
 fn measure_tree_covers_all_elements() {
@@ -17,7 +16,7 @@ fn content_inset_border_plus_padding() {
     assert_eq!(content_inset(&el), 0);
     el.style.padding = 2;
     assert_eq!(content_inset(&el), 2);
-    el.style.border = Some(Border { width: 1, color: crate::style::Color::WHITE });
+    el.style.border = Some(Border { width: 1, color: Color::WHITE });
     assert_eq!(content_inset(&el), 3);
 }
 
@@ -32,7 +31,6 @@ fn input_with_expansion_down_grows_lines() {
     );
     app.push_child(input);
     let rects = measure_tree(&app, 80, 24);
-    // placeholder 13 символов при ширине 10 -> 2 строки текста
     assert_eq!(rects[1].h, 2);
 }
 

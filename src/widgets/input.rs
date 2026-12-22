@@ -113,5 +113,3 @@ impl ElementData {
 }
 
 
-#[cfg(test)]
-mod tests;

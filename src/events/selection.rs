@@ -68,7 +68,7 @@ pub(crate) fn copy_selection(app: &mut AppState) {
     }
 }
 
-pub(crate) fn delete_selection(app: &mut AppState) -> bool {
+pub fn delete_selection(app: &mut AppState) -> bool {
     let Some((el, a)) = app.anchor else { return false };
     let Some((eh, b)) = app.head else { return false };
     if el != eh || a == b { return false }
@@ -113,5 +113,3 @@ pub fn copy_to_clipboard(text: &str) {
     let _ = out.flush();
 }
 
-#[cfg(test)]
-mod tests;

@@ -1,4 +1,4 @@
-use crate::{CaretMode, ElementData, InputExpansion};
+use vexel::{CaretMode, ElementData, InputExpansion};
 
 fn input_data(value: &str, caret: usize) -> ElementData {
     ElementData::InputData {

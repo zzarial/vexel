@@ -1,5 +1,4 @@
-use super::*;
-use crate::{Element, Style};
+use vexel::{AppState, Element, Style};
 
 #[test]
 fn sel_range_forward_and_backward_same() {
@@ -41,7 +40,6 @@ fn sel_range_zero_width_is_empty_interval() {
     let idx = app.cursor;
     app.anchor = Some((idx, 1));
     app.head = Some((idx, 1));
-    // Some((x, x)) безопасно: is_selected с start <= pos < end никогда не сработает
     assert_eq!(app.sel_range(idx), Some((1, 1)));
 }
 
@@ -49,10 +47,8 @@ fn sel_range_zero_width_is_empty_interval() {
 fn push_child_nests_sibling_joins_current() {
     let mut app = AppState::new();
     app.push_child(Element::text("a", "x", Style::default()));
-    // второй push_child уходит ВНУТРЬ первого: cursor едет в созданный элемент
     app.push_child(Element::text("nested", "y", Style::default()));
     assert_eq!(app.elements[2].parent, 1);
-    // push_sibling поднимается на ОДИН уровень: сосед «nested», а не уровень «a»
     app.push_sibling(Element::text("sib", "z", Style::default()));
     assert_eq!(app.elements[3].parent, 1);
     assert_eq!(app.elements[1].children, vec![2, 3]);

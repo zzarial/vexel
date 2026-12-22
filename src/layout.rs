@@ -112,7 +112,7 @@ fn walk(app: &AppState, el: &Element, px: u16, py: u16, avail_w: u16, avail_h: u
     }
 }
 
-pub(crate) fn content_inset(el: &Element) -> u16 {
+pub fn content_inset(el: &Element) -> u16 {
     let border: u16 = if el.style.border.is_some() { 1 } else { 0 };
     border.saturating_add(el.style.padding)
 }
@@ -163,5 +163,3 @@ fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
 }
 
 
-#[cfg(test)]
-mod tests;

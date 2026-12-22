@@ -1,4 +1,4 @@
-use crate::{CaretMode, ElementData, InputExpansion};
+use vexel::{CaretMode, ElementData, InputExpansion};
 
 fn list_data(items: &[&str], selected: usize) -> ElementData {
     ElementData::ListData {
