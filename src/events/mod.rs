@@ -15,13 +15,13 @@ pub use selection::copy_to_clipboard;
 
 #[derive(Clone, PartialEq)]
 pub enum Event {
-    Click { x: u16, y: u16 },          // совместимость: диспатч шлёт его колбэкам при клике без выделения
-    MouseDown { x: u16, y: u16 },      // зажали кнопку: якорь выделения
-    MouseDrag { x: u16, y: u16 },      // тянем с зажатой кнопкой: едет голова
-    MouseUp { x: u16, y: u16 },        // отпустили: копирование или клик
-    MouseMove { x: u16, y: u16 },      // hover без кнопки: только фокус
-    Copy,                              // Ctrl+C: скопировать выделение
-    Paste(String),                     // bracketed paste: терминал прислал СОДЕРЖИМОЕ клипборда
+    Click { x: u16, y: u16 },
+    MouseDown { x: u16, y: u16 },
+    MouseDrag { x: u16, y: u16 },
+    MouseUp { x: u16, y: u16 },
+    MouseMove { x: u16, y: u16 },
+    Copy,
+    Paste(String),
     Left,
     ShiftLeft,
     Right,
@@ -42,15 +42,11 @@ pub fn poll_event(timeout: Duration) -> bool {
     event::poll(timeout).unwrap_or(false)
 }
 
-//переводит crossterm event type в lib/Event
+//переводит crossterm event
 pub fn read_event() -> Option<Event> {
     match event::read().ok()? {
         // --- клавиатура ---
-        // kitty protocol шлёт Press/Repeat/Release: без фильтра символ вводится дважды
         CTEvent::Key(key) if key.kind == KeyEventKind::Press => match key.code {
-            // Ctrl/Alt — не текст (Ctrl+C не должен печатать 'c').
-            // SHIFT не исключаем: с ним приходят заглавные буквы и символы
-            // Ctrl+C — копирование, ловим ДО текстового фильтра
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Event::Copy),
             KeyCode::Char(c) if !key.modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT) => Some(Event::Key(c)),
             KeyCode::Enter => Some(Event::Enter),
@@ -59,8 +55,6 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Backspace => Some(Event::Backspace),
             KeyCode::Up => Some(Event::Up),
             KeyCode::Down => Some(Event::Down),
-            // модификаторные ветки СТРОГО выше обычных: матч идёт сверху
-            // вниз, и безгвардованная ветка съела бы Shift-вариант
             KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftLeft),
             KeyCode::Left => Some(Event::Left),    // каретка
             KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftRight),
@@ -68,9 +62,6 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Delete => Some(Event::Delete),
             KeyCode::Home => Some(Event::Home),
             KeyCode::End => Some(Event::End),
-            // Ctrl+V как клавиша игнорируется: содержимое клипборда приложению
-            // недоступно, терминал шлёт его отдельным событием (см. Paste ниже).
-            // Включить: EnableBracketedPaste в main-цикле
             _ => None,
         },
         // --- мышь ---
@@ -82,8 +73,6 @@ pub fn read_event() -> Option<Event> {
             _ => None, // Scroll и правая кнопка — затычка
         },
         // --- вставка ---
-        // bracketed paste: терминал сам передаёт СОДЕРЖИМОЕ клипборда (Ctrl+V,
-        // Shift+Insert, средняя кнопка — как в терминале принято)
         CTEvent::Paste(text) => Some(Event::Paste(text)),
         _ => None, // Focus/Resize затычка
     }
@@ -92,16 +81,19 @@ pub fn read_event() -> Option<Event> {
 //диспетчер: берёт событие и решает, какому элементу его отдать
 pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
     app.dirty = true;
-    // Esc снимает выделение (и всё равно идёт в on_key фокуса)
+    // Esc снимает выделение
     if let Event::Escape = event {
         app.anchor = None;
         app.head = None;
     }
     match event {
-        Event::Key(_) | Event::Backspace | Event::Delete | Event::Left | Event::Right
+        Event::Delete | Event::Backspace => {
+            if selection::delete_selection(app) { return; }
+            keyboard::cascade(app, event);
+        }
+        Event::Key(_) | Event::Left | Event::Right
         | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
         | Event::Home | Event::End | Event::Paste(_) => keyboard::cascade(app, event),
-        // совместимость: кто-то может прислать Click руками
         Event::Click { x, y } => mouse::do_click(app, r, x, y, Event::Click { x, y }),
         Event::MouseDown { x, y } => mouse::mouse_down(app, r, x, y),
         Event::MouseDrag { x, y } => mouse::mouse_drag(app, r, x, y),

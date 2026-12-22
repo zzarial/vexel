@@ -4,8 +4,7 @@ use crate::layout::content_inset;
 use crate::render::Renderer;
 use super::Event;
 
-// текст выделения (уже с обрезанным хвостом) или None:
-// нет выделения / пустое / одни пробелы
+// текст выделения
 pub(crate) fn selection_text(app: &AppState) -> Option<String> {
     let (ea, a) = app.anchor?;
     let (eh, b) = app.head?;
@@ -20,13 +19,10 @@ pub(crate) fn selection_text(app: &AppState) -> Option<String> {
     if copied.is_empty() { None } else { Some(copied) }
 }
 
-// выделяемое: системный текст (TextData) и юзерский ввод (InputData).
-// рамки/кнопки/контейнеры — нет
 pub(crate) fn is_selectable(app: &AppState, index: usize) -> bool {
     matches!(&app.elements[index].data, ElementData::TextData(_) | ElementData::InputData { .. })
 }
 
-// текст, который выделяется: строка у текста, value (или placeholder) у инпута
 fn el_text(el: &Element) -> Option<&str> {
     match &el.data {
         ElementData::TextData(t) => Some(t),
@@ -37,24 +33,17 @@ fn el_text(el: &Element) -> Option<&str> {
     }
 }
 
-// (x, y) мыши -> номер символа в тексте элемента.
-// pos = row * line_len + col, потом clamp на длину текста
 pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16, y: u16) -> u16 {
     let Some(rect) = r.rect_of(target) else { return 0 };
     let el = &app.elements[target];
     let inset = content_inset(el);
-    let col = x.saturating_sub(rect.x.saturating_add(inset)); // букв от левого края текста
-    let row = y.saturating_sub(rect.y.saturating_add(inset)); // номер строки от верха текста
-    let line_len = rect.w.saturating_sub(inset * 2) as usize; // букв в одной строке
-    let len = el.data.selectable_len(); // хвостовые пробелы мышь «не видит»
+    let col = x.saturating_sub(rect.x.saturating_add(inset));
+    let row = y.saturating_sub(rect.y.saturating_add(inset)); 
+    let line_len = rect.w.saturating_sub(inset * 2) as usize;
+    let len = el.data.selectable_len();
     (row as usize * line_len + col as usize).min(len) as u16
 }
 
-// Shift+Left/Right: клавиатурное выделение. Выделение живёт в
-// AppState (anchor/head), поэтому им управляет dispatch, а не элемент.
-// 1) выделения не было — anchor сажается в каретку фокусного инпута
-// 2) head едет на один символ с clamp в [0, selectable_len]
-// 3) каретка элемента, где сидит head, следует за ним
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
     let step: i16 = if matches!(event, Event::ShiftLeft) { -1 } else { 1 };
     if app.head.is_none() {
@@ -79,7 +68,24 @@ pub(crate) fn copy_selection(app: &mut AppState) {
     }
 }
 
-// escape-последовательность: терминал сам кладёт текст в клипборд (работает и по ssh)
+pub(crate) fn delete_selection(app: &mut AppState) -> bool {
+    let Some((el, a)) = app.anchor else { return false };
+    let Some((eh, b)) = app.head else { return false };
+    if el != eh || a == b { return false }
+    if !matches!(&app.elements[el].data, ElementData::InputData { .. }) { return false }
+    let (start, end) = (a.min(b) as usize, a.max(b) as usize);
+    if let ElementData::InputData { value, caret, .. } = &mut app.elements[el].data {
+        let mut chars: Vec<char> = value.chars().collect();
+        let end = end.min(chars.len());
+        let start = start.min(end);
+        chars.drain(start..end);
+        *value = chars.into_iter().collect();
+        *caret = start;
+    }
+    app.anchor = None;
+    app.head = None;
+    true
+}
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -98,7 +104,7 @@ fn b64(data: &[u8]) -> String {
     out
 }
 
-// положить текст в системный клипборд (если терминал поддерживает OSC 52)
+// положить текст в буфер
 pub fn copy_to_clipboard(text: &str) {
     use std::io::Write;
     let seq = format!("\x1b]52;c;{}\x1b\\", b64(text.as_bytes()));
@@ -106,3 +112,6 @@ pub fn copy_to_clipboard(text: &str) {
     let _ = out.write_all(seq.as_bytes());
     let _ = out.flush();
 }
+
+#[cfg(test)]
+mod tests;
