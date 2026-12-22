@@ -8,7 +8,9 @@ mod style;
 mod widgets;
 
 pub use app::{install_panic_hook, AppState};
-pub use element::{clone_element, CaretMode, Element, ElementCode, ElementData, FocusMode};
+pub use element::{
+    clone_element, CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion,
+};
 pub use events::Event;
 pub use style::{
     Align, Border, Color, NamedColor, Palette, Position, Rgb, Style, TextStyle, Theme,

@@ -1,4 +1,4 @@
-use crate::{AppState, Element, ElementData, Align, Position};
+use crate::{AppState, Element, ElementData, Align, InputExpansion, Position};
 
 #[derive(Clone, Copy)]
 pub struct Rect {
@@ -138,20 +138,18 @@ fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
     let inner_w = base_w.saturating_sub(inset * 2).max(1);
 
     match direction_expansion {
-        1 => {// down
+        InputExpansion::Down => {
             let lines = text_len.div_ceil(inner_w).max(1);
             let h = lines.saturating_add(inset * 2);
             let h = h.min(*max_height as u16).max(base_h);
             (base_w, h)
         }
-        // right
-        2 => {
+        InputExpansion::Right => {
             let w = text_len.saturating_add(inset * 2);
             let w = w.min(*max_width as u16).max(base_w).min(avail_w);
             (w, base_h)
         }
-        // right + down
-        3 => {
+        InputExpansion::RightDown => {
             let w = text_len.saturating_add(inset * 2);
             let w = w.min(*max_width as u16).max(base_w).min(avail_w);
             let inner_w_new = w.saturating_sub(inset * 2).max(1);
@@ -160,7 +158,10 @@ fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
             let h = h.min(*max_height as u16).max(base_h);
             (w, h)
         }
-        // none
-        _ => (base_w, base_h),
+        InputExpansion::None => (base_w, base_h),
     }
 }
+
+
+#[cfg(test)]
+mod tests;

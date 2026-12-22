@@ -2,7 +2,7 @@
 // (absolute rounded box + 4 relative инпута с mode 0..3) и печатает,
 // какой элемент и с каким focus_mode получил бы точку курсора
 use vexel::layout::measure_tree;
-use vexel::{AppState, Border, Color, Element, FocusMode, NamedColor, Position, Style};
+use vexel::{AppState, Border, Color, Element, FocusMode, InputExpansion, NamedColor, Position, Style};
 
 fn idx(app: &AppState, id: &str) -> usize {
     app.elements.iter().position(|e| e.id == id).expect(id)
@@ -30,7 +30,7 @@ fn main() {
     ];
     for (id, w, mode) in specs {
         app.cursor = b;
-        let mut input = Element::input(id, "x", 1, Style {
+        let mut input = Element::input(id, "x", InputExpansion::Down, Style {
             x: 1,
             margin: 1,
             width: Some(w as u16),

@@ -1,10 +1,10 @@
 use crate::app::AppState;
-use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode};
+use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion};
 use crate::events::Event;
 use crate::style::Style;
 
 impl Element {
-    pub fn input(id: &str, placeholder: &str, expansion: u8, style: Style) -> Self {
+    pub fn input(id: &str, placeholder: &str, expansion: InputExpansion, style: Style) -> Self {
         let mut el = Self::new(id, ElementData::InputData {
             placeholder: placeholder.to_string(),
             value: String::new(),
@@ -12,7 +12,7 @@ impl Element {
             caret_mode: CaretMode::Hidden,
             max_width: 10,
             max_height: 4,
-            direction_expansion: expansion as i8,
+            direction_expansion: expansion,
         }, style);
         el.focus_mode = FocusMode::Click; // фокус по клику
         let el_id = id.to_string();
@@ -73,7 +73,7 @@ impl ElementData {
         *caret = c - 1;
     }
 
-    // стереть символ ПОД кареткой (как Forward Delete)
+    // стереть символ ПОД кареткой
     pub fn input_delete(&mut self) {
         let ElementData::InputData { value, caret, .. } = self else { return };
         let c = (*caret).min(value.chars().count());
@@ -98,7 +98,7 @@ impl ElementData {
         let ElementData::InputData { value, caret, .. } = self else { return };
         *caret = value.chars().count();
     }
-    // вставить текст в позицию каретки (paste, скрипты, всё что угодно)
+    // вставить текст в позицию каретки
     pub fn input_paste(&mut self, text: &str) {
         let ElementData::InputData { value, caret, .. } = self else { return };
         let c = (*caret).min(value.chars().count());
@@ -111,3 +111,7 @@ impl ElementData {
         *caret = c + n;
     }
 }
+
+
+#[cfg(test)]
+mod tests;

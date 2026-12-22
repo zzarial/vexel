@@ -18,6 +18,15 @@ pub enum CaretMode {
     Hidden,
 }
 
+// куда инпут растёт при вводе: layout пересчитывает размер по тексту
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InputExpansion {
+    None,
+    Down,
+    Right,
+    RightDown,
+}
+
 pub struct Element {
     pub id: String,
     pub index: usize,
@@ -45,6 +54,7 @@ impl Element {
   
     pub fn text(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::TextData(text.to_string()), style)
+        
     }
     pub fn label(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::LabelData(text.to_string()), style)
@@ -91,7 +101,7 @@ pub enum ElementData {
         caret_mode: CaretMode,
         max_width: usize,
         max_height: usize,
-        direction_expansion: i8, // 0 no expansion, 1 down, 2 rigth, 3 rigth + down
+        direction_expansion: InputExpansion,
     },
     // список строк. selected = индекс активного элемента: полоса-подсветка
     // на всю ширину строки. навигация list_up/list_down, отрисовка draw_list

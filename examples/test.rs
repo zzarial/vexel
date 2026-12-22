@@ -25,7 +25,7 @@ use vexel::events::{close_overlay, dispatch, poll_event, read_event, tick};
 use vexel::render::Renderer;
 use vexel::{
     clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
-    Event, FocusMode, NamedColor, Position, Rgb, Style, TextStyle,
+    Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
 };
 
 // ───────────── хелперы для работы с состоянием ─────────────
@@ -456,7 +456,7 @@ fn open_modal(app: &mut AppState) {
 
     // строка поиска: полоса-фон на всю ширину. padding НЕ даём: при высоте 1
     // inset съедает всю внутреннюю высоту и draw_input молча выходит
-    let mut search = Element::input("modal_search", "search models", 2, Style {
+    let mut search = Element::input("modal_search", "search models", InputExpansion::Right, Style {
         x: 1,
         width: Some(42),
         height: Some(1),
@@ -576,16 +576,16 @@ fn build_inputs(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // 4 инпута = 4 режима direction_expansion + caret_mode + focus_mode:
-    // down   = expansion 1, caret Hidden,  focus Move  (фокус по НАВЕДЕНИЮ)
-    // right  = expansion 2, caret OnFocus, focus Move  (фокус по НАВЕДЕНИЮ)
-    // both   = expansion 3, caret OnFocus, focus Click
-    // none   = expansion 0, caret OnFocus, focus Click
+    // 4 инпута = 4 режима InputExpansion + caret_mode + focus_mode:
+    // down   = Down,      caret Hidden,  focus Move  (фокус по НАВЕДЕНИЮ)
+    // right  = Right,     caret OnFocus, focus Move  (фокус по НАВЕДЕНИЮ)
+    // both   = RightDown, caret OnFocus, focus Click
+    // none   = None,      caret OnFocus, focus Click
     // margin 1 — щель между соседями в потоке. Редактирование СИСТЕМНОЕ:
     // дефолтный on_key инпута (из Element::input) печатает/стирает в каретку,
     // колбэк не нужен. Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
-    let mut input_down = Element::input("input_down", "direction: down", 1, Style {
+    let mut input_down = Element::input("input_down", "direction: down", InputExpansion::Down, Style {
         x: 1,
         margin: 1,
         width: Some(18),
@@ -602,7 +602,7 @@ fn build_inputs(app: &mut AppState) {
     app.push_child(input_down);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
-    let mut input_right = Element::input("input_right", "direction: right", 2, Style {
+    let mut input_right = Element::input("input_right", "direction: right", InputExpansion::Right, Style {
         x: 1,
         margin: 1,
         width: Some(18),
@@ -619,7 +619,7 @@ fn build_inputs(app: &mut AppState) {
     app.push_child(input_right);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
-    let mut input_both = Element::input("input_both", "", 3, Style {
+    let mut input_both = Element::input("input_both", "", InputExpansion::RightDown, Style {
         x: 1,
         margin: 1,
         width: Some(25),
@@ -636,7 +636,7 @@ fn build_inputs(app: &mut AppState) {
     app.push_child(input_both);
 
     app.cursor = find_id(app, "box_inputs").expect("box_inputs");
-    let mut input_none = Element::input("input_none", "direction: none", 0, Style {
+    let mut input_none = Element::input("input_none", "direction: none", InputExpansion::None, Style {
         x: 1,
         margin: 1,
         width: Some(17),
