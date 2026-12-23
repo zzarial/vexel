@@ -1,6 +1,7 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion};
 use crate::events::Event;
+use crate::layout::{content_inset, measure_tree};
 use crate::style::Style;
 
 impl Element {
@@ -28,7 +29,9 @@ impl Element {
                     Event::Right      => { app.elements[index].data.input_caret_right(); (true, false) }
                     Event::Home       => { app.elements[index].data.input_caret_home(); (true, false ) }
                     Event::End        => { app.elements[index].data.input_caret_end(); (true, false ) }
-                    _ => (false, false), 
+                    Event::Up         => { let l = inner_width(app, index); (app.elements[index].data.input_caret_up(l), false) }
+                    Event::Down       => { let l = inner_width(app, index); (app.elements[index].data.input_caret_down(l), false) }
+                    _ => (false, false),
                 };
                 if !eaten { return false; }
                 if changed {
@@ -61,8 +64,6 @@ impl ElementData {
         *value = chars.into_iter().collect();
         *caret = c + 1;
     }
-
-    // стереть символ ПЕРЕД кареткой
     pub fn input_backspace(&mut self) {
         let ElementData::InputData { value, caret, .. } = self else { return };
         let c = (*caret).min(value.chars().count());
@@ -72,8 +73,6 @@ impl ElementData {
         *value = chars.into_iter().collect();
         *caret = c - 1;
     }
-
-    // стереть символ ПОД кареткой
     pub fn input_delete(&mut self) {
         let ElementData::InputData { value, caret, .. } = self else { return };
         let c = (*caret).min(value.chars().count());
@@ -81,7 +80,6 @@ impl ElementData {
         if c < chars.len() { chars.remove(c); }
         *value = chars.into_iter().collect();
     }
-
     pub fn input_caret_left(&mut self) {
         let ElementData::InputData { caret, .. } = self else { return };
         *caret = caret.saturating_sub(1);
@@ -90,6 +88,27 @@ impl ElementData {
         let ElementData::InputData { value, caret, .. } = self else { return };
         *caret = (*caret + 1).min(value.chars().count());
     }
+
+    pub fn input_caret_up(&mut self, line_len: usize) -> bool {
+        let ElementData::InputData { caret, .. } = self else { return false };
+        if line_len == 0 { return false }
+        if  *caret < line_len { return true }
+        *caret -= line_len;
+        true
+    }
+
+    pub fn input_caret_down(&mut self, line_len: usize) -> bool {
+        let ElementData::InputData { value, caret, .. } = self else { return false };
+        if line_len == 0 { return false }
+        let len = value.chars().count();
+        if *caret + line_len >= len {
+            *caret = len;
+            return true;
+        }
+        *caret += line_len;
+        true
+    }
+
     pub fn input_caret_home(&mut self) {
         let ElementData::InputData { caret, .. } = self else { return };
         *caret = 0;
@@ -110,6 +129,15 @@ impl ElementData {
         *value = chars.into_iter().collect();
         *caret = c + n;
     }
+}
+
+// inner width элемента в символах: ширина rect минус рамка+паддинг с обеих сторон.
+// rect берём из measure_tree по текущему размеру терминала — ровно то, чем рисует draw_input
+fn inner_width(app: &AppState, index: usize) -> usize {
+    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let rects = measure_tree(app, w, h);
+    let inset = content_inset(&app.elements[index]);
+    rects.get(index).map_or(1, |r| (r.w.saturating_sub(inset * 2) as usize).max(1))
 }
 
 

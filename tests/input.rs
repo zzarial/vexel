@@ -100,3 +100,45 @@ fn paste_moves_caret_after_text() {
     d.input_paste("bxx");
     assert_eq!(state(&d), ("abxxc".to_string(), 4));
 }
+
+#[test]
+fn caret_up_moves_one_row() {
+    let mut d = input_data("012345678901234567890123456789", 15);
+    assert!(d.input_caret_up(10));
+    assert_eq!(state(&d).1, 5);
+}
+
+#[test]
+fn caret_up_first_row_is_false() {
+    let mut d = input_data("0123456789", 5);
+    assert!(!d.input_caret_up(10));
+    assert_eq!(state(&d).1, 5);
+}
+
+#[test]
+fn caret_down_moves_one_row() {
+    let mut d = input_data("012345678901234567890123456789", 5);
+    assert!(d.input_caret_down(10));
+    assert_eq!(state(&d).1, 15);
+}
+
+#[test]
+fn caret_down_last_row_jumps_to_end() {
+    let mut d = input_data("012345678901234567890123456789", 25);
+    assert!(d.input_caret_down(10));
+    assert_eq!(state(&d).1, 30);
+}
+
+#[test]
+fn caret_down_at_end_is_false() {
+    let mut d = input_data("012345678901234567890123456789", 30);
+    assert!(!d.input_caret_down(10));
+    assert_eq!(state(&d).1, 30);
+}
+
+#[test]
+fn caret_vertical_zero_line_len_is_false() {
+    let mut d = input_data("abc", 2);
+    assert!(!d.input_caret_up(0));
+    assert!(!d.input_caret_down(0));
+}
