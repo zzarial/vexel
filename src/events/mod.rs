@@ -26,6 +26,10 @@ pub enum Event {
     ShiftLeft,
     Right,
     ShiftRight,
+    Up,
+    ShiftUp,
+    Down,
+    ShiftDown,
     Home,
     End,
     Delete,
@@ -33,8 +37,6 @@ pub enum Event {
     Enter,
     Tab,
     Escape,
-    Up,
-    Down,
     Backspace,
 }
 
@@ -53,10 +55,12 @@ pub fn read_event() -> Option<Event> {
             KeyCode::Tab => Some(Event::Tab),
             KeyCode::Esc => Some(Event::Escape),
             KeyCode::Backspace => Some(Event::Backspace),
+            KeyCode::Up if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftUp),
             KeyCode::Up => Some(Event::Up),
+            KeyCode::Down if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftDown),
             KeyCode::Down => Some(Event::Down),
             KeyCode::Left if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftLeft),
-            KeyCode::Left => Some(Event::Left),    // каретка
+            KeyCode::Left => Some(Event::Left),
             KeyCode::Right if key.modifiers.contains(KeyModifiers::SHIFT) => Some(Event::ShiftRight),
             KeyCode::Right => Some(Event::Right),
             KeyCode::Delete => Some(Event::Delete),
@@ -98,7 +102,7 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
         Event::MouseDown { x, y } => mouse::mouse_down(app, r, x, y),
         Event::MouseDrag { x, y } => mouse::mouse_drag(app, r, x, y),
         Event::MouseUp { x, y } => mouse::mouse_up(app, r, x, y),
-        Event::ShiftLeft | Event::ShiftRight => selection::shift_move(app, event),
+        Event::ShiftLeft | Event::ShiftRight | Event::ShiftUp | Event::ShiftDown => selection::shift_move(app, event),
         Event::Copy => selection::copy_selection(app),
         Event::MouseMove { x, y } => mouse::hover(app, r, x, y),
     }

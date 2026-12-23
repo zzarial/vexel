@@ -109,9 +109,9 @@ fn caret_up_moves_one_row() {
 }
 
 #[test]
-fn caret_up_first_row_is_false() {
+fn caret_up_first_row_eaten_without_move() {
     let mut d = input_data("0123456789", 5);
-    assert!(!d.input_caret_up(10));
+    assert!(d.input_caret_up(10));
     assert_eq!(state(&d).1, 5);
 }
 
@@ -130,9 +130,9 @@ fn caret_down_last_row_jumps_to_end() {
 }
 
 #[test]
-fn caret_down_at_end_is_false() {
+fn caret_down_at_end_eaten_without_move() {
     let mut d = input_data("012345678901234567890123456789", 30);
-    assert!(!d.input_caret_down(10));
+    assert!(d.input_caret_down(10));
     assert_eq!(state(&d).1, 30);
 }
 

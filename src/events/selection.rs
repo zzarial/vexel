@@ -1,6 +1,6 @@
 use crate::app::AppState;
 use crate::element::{Element, ElementData};
-use crate::layout::content_inset;
+use crate::layout::{content_inset, inner_width};
 use crate::render::Renderer;
 use super::Event;
 
@@ -45,7 +45,6 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
 }
 
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
-    let step: i16 = if matches!(event, Event::ShiftLeft) { -1 } else { 1 };
     if app.head.is_none() {
         let ElementData::InputData { caret, .. } = &app.elements[app.focused].data
             else { return }; // фокус не в инпуте — выделение не с чего начинать
@@ -53,8 +52,19 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
         app.head = Some((app.focused, *caret as u16));
     }
     let Some((el, pos)) = app.head else { return };
-    let limit = app.elements[el].data.selectable_len() as i16;
-    let new_pos = (pos as i16 + step).clamp(0, limit) as u16;
+    let limit = app.elements[el].data.selectable_len();
+    let new_pos = match event {
+        Event::ShiftLeft => pos.saturating_sub(1),
+        Event::ShiftRight => ((pos as usize + 1).min(limit)) as u16,
+        Event::ShiftUp | Event::ShiftDown => {
+            let l = inner_width(app, el);
+            match event {
+                Event::ShiftUp => pos.saturating_sub(l as u16),
+                _ => ((pos as usize + l).min(limit)) as u16,
+            }
+        }
+        _ => return,
+    };
     app.head = Some((el, new_pos));
     if let ElementData::InputData { caret, .. } = &mut app.elements[el].data {
         *caret = new_pos as usize;

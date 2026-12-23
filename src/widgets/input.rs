@@ -1,7 +1,7 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion};
 use crate::events::Event;
-use crate::layout::{content_inset, measure_tree};
+use crate::layout::inner_width;
 use crate::style::Style;
 
 impl Element {
@@ -129,15 +129,6 @@ impl ElementData {
         *value = chars.into_iter().collect();
         *caret = c + n;
     }
-}
-
-// inner width элемента в символах: ширина rect минус рамка+паддинг с обеих сторон.
-// rect берём из measure_tree по текущему размеру терминала — ровно то, чем рисует draw_input
-fn inner_width(app: &AppState, index: usize) -> usize {
-    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
-    let rects = measure_tree(app, w, h);
-    let inset = content_inset(&app.elements[index]);
-    rects.get(index).map_or(1, |r| (r.w.saturating_sub(inset * 2) as usize).max(1))
 }
 
 

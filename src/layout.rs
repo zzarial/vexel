@@ -117,6 +117,15 @@ pub fn content_inset(el: &Element) -> u16 {
     border.saturating_add(el.style.padding)
 }
 
+// inner width элемента в символах: rect минус inset с обеих сторон.
+// тот же размер, которым draw_input переносит строки и рисует каретку
+pub(crate) fn inner_width(app: &AppState, index: usize) -> usize {
+    let (w, h) = crossterm::terminal::size().unwrap_or((80, 24));
+    let rects = measure_tree(app, w, h);
+    let inset = content_inset(&app.elements[index]);
+    rects.get(index).map_or(1, |r| (r.w.saturating_sub(inset * 2) as usize).max(1))
+}
+
 fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
     let ElementData::InputData { placeholder, value, max_width, max_height, direction_expansion, .. } = &el.data else {
         return measure(el, avail_w, avail_h);
