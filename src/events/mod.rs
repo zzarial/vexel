@@ -7,6 +7,7 @@ use crate::render::Renderer;
 mod callbacks;
 mod keyboard;
 mod mouse;
+mod scroll;
 mod selection;
 
 pub use callbacks::tick;
@@ -20,6 +21,8 @@ pub enum Event {
     MouseDrag { x: u16, y: u16 },
     MouseUp { x: u16, y: u16 },
     MouseMove { x: u16, y: u16 },
+    /// Positive delta scrolls down, negative delta scrolls up.
+    Scroll { x: u16, y: u16, delta: i16 },
     Copy,
     Paste(String),
     Left,
@@ -74,7 +77,9 @@ pub fn read_event() -> Option<Event> {
             MouseEventKind::Drag(MouseButton::Left) => Some(Event::MouseDrag { x: m.column, y: m.row }),
             MouseEventKind::Up(MouseButton::Left) => Some(Event::MouseUp { x: m.column, y: m.row }),
             MouseEventKind::Moved => Some(Event::MouseMove { x: m.column, y: m.row }),
-            _ => None, // Scroll и правая кнопка — затычка
+            MouseEventKind::ScrollUp => Some(Event::Scroll { x: m.column, y: m.row, delta: -1 }),
+            MouseEventKind::ScrollDown => Some(Event::Scroll { x: m.column, y: m.row, delta: 1 }),
+            _ => None,
         },
         // --- вставка ---
         CTEvent::Paste(text) => Some(Event::Paste(text)),
@@ -84,7 +89,9 @@ pub fn read_event() -> Option<Event> {
 
 //диспетчер: берёт событие и решает, какому элементу его отдать
 pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
-    app.dirty = true;
+    if !matches!(event, Event::Scroll { .. }) {
+        app.dirty = true;
+    }
     // Esc снимает выделение
     if let Event::Escape = event {
         app.anchor = None;
@@ -105,5 +112,6 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
         Event::ShiftLeft | Event::ShiftRight | Event::ShiftUp | Event::ShiftDown => selection::shift_move(app, event),
         Event::Copy => selection::copy_selection(app),
         Event::MouseMove { x, y } => mouse::hover(app, r, x, y),
+        Event::Scroll { x, y, delta } => scroll::scroll(app, r, x, y, delta),
     }
 }

@@ -1,24 +1,46 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementData};
-use crate::layout::{content_inset, Rect};
+use crate::layout::{content_inset, Geometry, Placement, Rect};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
 
-pub(super) fn draw_element(buf: &mut Buffer, rects: &[Rect], app: &AppState, el: &Element) {
-    if !el.style.visible { return; }// скрытый элемент не рисуется и в rects не попадает
-    // весь размер решён в layout: draw только читает готовый Rect
-    let r = rects[el.index];
+struct Surface<'a> {
+    buffer: &'a mut Buffer,
+    area: Geometry,
+    visible: Geometry,
+}
+
+impl Surface<'_> {
+    fn set(&mut self, x: u16, y: u16, cell: Cell) {
+        let x = self.area.x.saturating_add(x);
+        let y = self.area.y + i64::from(y);
+        if let Ok(y) = u16::try_from(y)
+            && self.visible.contains(x, y)
+        {
+            self.buffer.set(x, y, cell);
+        }
+    }
+
+    fn visible_rows(&self, y: u16, height: u16) -> std::ops::Range<u16> {
+        let top = self.area.y + i64::from(y);
+        let start = (self.visible.y - top).clamp(0, i64::from(height)) as u16;
+        let end = (self.visible.y + i64::from(self.visible.h) - top)
+            .clamp(0, i64::from(height)) as u16;
+        start..end
+    }
+}
+
+pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppState, el: &Element) {
+    let mut surface = Surface { buffer, area: placement.area, visible: placement.visible };
+    let buf = &mut surface;
+    let r = Rect { x: 0, y: 0, w: placement.area.w, h: placement.area.h, index: el.index };
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
         ElementData::TextData(_) => draw_text(buf, app, el, r),
-        ElementData::BoxData { is_rounded: _ } => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
+        ElementData::BoxData { .. } => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
         ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
         ElementData::InputData { .. } => draw_input(buf, app, el, r),
         ElementData::ListData { .. } => draw_list(buf, el, r, &app.theme),
-    }
-
-    for &child_idx in &el.children {
-        draw_element(buf, rects, app, &app.elements[child_idx]);
     }
 }
 
@@ -28,15 +50,15 @@ fn is_selected(pos: usize, sel: Option<(usize, usize)>) -> bool {
     matches!(sel, Some((start, end)) if start <= pos && pos < end)
 }
 
-fn draw_text(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
+fn draw_text(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
     let ElementData::TextData(text) = &el.data else { return };
     draw_text_common(buf, el, text, r, &app.theme, app.sel_range(el.index));
 }
-fn draw_label(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+fn draw_label(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::LabelData(text) = &el.data else { return };
     draw_text_common(buf, el, text, r, theme, None); // служебный: не выделяется
 }
-fn draw_text_common(buf: &mut Buffer, el: &Element, text: &str, r: Rect, theme: &Theme, sel: Option<(usize, usize)>) {
+fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, theme: &Theme, sel: Option<(usize, usize)>) {
     // нулевой размер = элементу не хватило места, рисовать нечего
     if r.w == 0 || r.h == 0 { return; }
     let (x, y) = (r.x, r.y);
@@ -45,10 +67,8 @@ fn draw_text_common(buf: &mut Buffer, el: &Element, text: &str, r: Rect, theme: 
     let italic = el.style.text_style.italic();
     let underline = el.style.text_style.underline();
 
-    // height = 0 у текста трактуем как одну строку, иначе фон пропал бы совсем
     if let Some(bg) = bg {
-        let rows = r.h.max(1);
-        for row in 0..rows {
+        for row in buf.visible_rows(y, r.h) {
             for col in 0..r.w {
                 buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg, bg: Some(bg), bold, italic, underline });
             }
@@ -63,11 +83,13 @@ fn draw_text_common(buf: &mut Buffer, el: &Element, text: &str, r: Rect, theme: 
     let ty = y.saturating_add(inset);
     // перенос строк: как в draw_input. pos = row * line_len + col —
     // та же формула, что и в pos_in_element, так что выделение совпадает с мышью
-    let line_len = r.w.saturating_sub(inset.saturating_mul(2)).max(1) as usize;
-    let rows = r.h.saturating_sub(inset.saturating_mul(2)).max(1) as usize;
-    for (pos, ch) in text.chars().enumerate() {
+    let line_len = usize::from(r.w.saturating_sub(inset.saturating_mul(2)));
+    if line_len == 0 { return; }
+    let rows = buf.visible_rows(ty, r.h.saturating_sub(inset.saturating_mul(2)));
+    let start = usize::from(rows.start) * line_len;
+    let count = rows.len() * line_len;
+    for (pos, ch) in text.chars().enumerate().skip(start).take(count) {
         let row = pos / line_len;
-        if row >= rows { break; } // не влезло в высоту — обрезаем
         let col = pos % line_len;
         // фон ячейки: выделение > юзерский фон > тема
         let bg = if is_selected(pos, sel) {
@@ -86,15 +108,15 @@ fn bg_fallback(bg: Option<Color>, theme: &Theme) -> Color {
 // список: элемент = строка. полоса выделения — на ВСЮ ширину (от x элемента
 // до x + width), цвет из theme.selection_bg; у выбранного маркер ▪,
 // у остальных отступ той же ширины, чтобы текст стоял ровной колонкой
-fn draw_list(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+fn draw_list(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::ListData { items, selected } = &el.data else { return };
     if r.w == 0 || r.h == 0 { return; }
     let fg = el.style.color;
     let bold = el.style.text_style.bold();
     let italic = el.style.text_style.italic();
     let underline = el.style.text_style.underline();
-    for (i, item) in items.iter().enumerate() {
-        if i as u16 >= r.h { break; } // не влезло в высоту — обрезаем
+    let rows = buf.visible_rows(r.y, r.h);
+    for (i, item) in items.iter().enumerate().skip(usize::from(rows.start)).take(rows.len()) {
         let y = r.y.saturating_add(i as u16);
         let is_sel = i == *selected;
         // полоса на всю ширину строки
@@ -112,7 +134,7 @@ fn draw_list(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     }
 }
 
-fn draw_button(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
+fn draw_button(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::ButtonData { label } = &el.data else { return };
     draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
 
@@ -133,7 +155,7 @@ fn draw_button(buf: &mut Buffer, el: &Element, r: Rect, theme: &Theme) {
     }
 }
 
-fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
+fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
     let theme = &app.theme;
     draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
 
@@ -159,9 +181,11 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
         let line_len = iw as usize;
         let rows = ih as usize; // сколько строк влезает внутри
         let (tx, ty) = (r.x.saturating_add(inset), r.y.saturating_add(inset));
-        for (pos, ch) in text.chars().enumerate() {
+        let visible = buf.visible_rows(ty, ih);
+        let start = usize::from(visible.start) * line_len;
+        let count = visible.len() * line_len;
+        for (pos, ch) in text.chars().enumerate().skip(start).take(count) {
             let row = pos / line_len;
-            if row >= rows { break; }
             let col = pos % line_len;
             // фон ячейки: выделение > юзерский фон > тема
             let bg = if is_selected(pos, sel) {
@@ -194,12 +218,12 @@ fn draw_input(buf: &mut Buffer, app: &AppState, el: &Element, r: Rect) {
     }
 }
 
-fn draw_box_sized(buf: &mut Buffer, el: &Element, x: u16, y: u16, width: u16, height: u16, theme: &Theme) {
+fn draw_box_sized(buf: &mut Surface<'_>, el: &Element, x: u16, y: u16, width: u16, height: u16, theme: &Theme) {
     if width == 0 || height == 0 { return; }
 
     // заливка фоном всей площади
     if let Some(bg) = el.style.background {
-        for row in 0..height {
+        for row in buf.visible_rows(y, height) {
             for col in 0..width {
                 buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg: el.style.color, bg: Some(bg), ..Default::default() });
             }
@@ -221,7 +245,7 @@ fn draw_box_sized(buf: &mut Buffer, el: &Element, x: u16, y: u16, width: u16, he
                 buf.set(x.saturating_add(i), y, Cell { ch: '─', ..border_cell });
             }
         } else if width == 1 {
-            for row in 0..height {
+            for row in buf.visible_rows(y, height) {
                 buf.set(x, y.saturating_add(row), Cell { ch: '│', ..border_cell });
             }
         }
@@ -232,7 +256,7 @@ fn draw_box_sized(buf: &mut Buffer, el: &Element, x: u16, y: u16, width: u16, he
         buf.set(x.saturating_add(i), y, Cell { ch: '─', ..border_cell });
         buf.set(x.saturating_add(i), bottom, Cell { ch: '─', ..border_cell });
     }
-    for row in 1..height - 1 {
+    for row in buf.visible_rows(y, height - 1).filter(|&row| row > 0) {
         buf.set(x, y.saturating_add(row), Cell { ch: '│', ..border_cell });
         buf.set(right, y.saturating_add(row), Cell { ch: '│', ..border_cell });
     } 

@@ -805,6 +805,40 @@ fn build_select(app: &mut AppState) {
     }));
 }
 
+fn build_scroll(app: &mut AppState) {
+    app.cursor = 0;
+    app.push_child(Element::container_rounded("box_scroll", Style {
+        x: 55,
+        y: 28,
+        width: Some(30),
+        height: Some(10),
+        position: Position::Absolute,
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
+        ..Default::default()
+    }));
+    app.push_child(Element::label("scroll_title", "Сообщения · колесо мыши", Style {
+        x: 1,
+        height: Some(1),
+        color: Color::Named(NamedColor::BrightBlack),
+        ..Default::default()
+    }));
+    app.push_sibling(Element::container("scroll_content", Style {
+        height: Some(7),
+        ..Default::default()
+    }));
+    let content = app.cursor;
+    app.set_scrollable(content, true);
+
+    for line in 1..=20 {
+        app.cursor = content;
+        app.push_child(Element::text(
+            &format!("scroll_line_{line}"),
+            &format!("{line:02}: сообщение {line:02}"),
+            Style { x: 1, ..Default::default() },
+        ));
+    }
+}
+
 // debug-бокс: живой снимок AppState. подписи статичные, значения обновляются
 // из on_tick контейнера — и только когда строка-сводка реально изменилась,
 // иначе каждый кадр помечал бы экран dirty без нужды
@@ -974,6 +1008,7 @@ fn main() -> io::Result<()> {
     build_themes(&mut app);
     build_select(&mut app);
     build_debug(&mut app);
+    build_scroll(&mut app);
 
     // hover-эффект боксов: рамка подсвечивается при наведении (on_focus),
     // гаснет при уходе (on_unfocus). боксы mode 2 — hover двигает фокус
@@ -986,6 +1021,7 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
     set_box_focus(&mut app, "box_select",   Color::Named(NamedColor::BrightGreen));
     set_box_focus(&mut app, "box_debug",    Color::Named(NamedColor::BrightCyan));
+    set_box_focus(&mut app, "box_scroll",   Color::Named(NamedColor::BrightCyan));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     app.focused = find_id(&app, "input_down").unwrap_or(0);

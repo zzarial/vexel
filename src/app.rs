@@ -1,5 +1,7 @@
 
 
+use std::{cell::Cell, collections::HashMap};
+
 use crate::element::{Element, ElementData, FocusMode};
 use crate::style::{Style, Theme};
 
@@ -16,6 +18,7 @@ pub struct AppState {
     pub anchor: Option<(usize, u16)>,
     pub head: Option<(usize, u16)>,
     pub hover: Option<usize>,
+    pub(crate) scroll_offsets: HashMap<usize, Cell<i64>>,
 }
 
 impl AppState {
@@ -44,6 +47,7 @@ impl AppState {
             anchor: None,
             head: None,
             hover: None,
+            scroll_offsets: HashMap::new(),
         }
     }
 
@@ -74,6 +78,18 @@ impl AppState {
         if self.focused == index {
             self.focused = el.parent;
         }
+    }
+
+    /// Enables vertical wheel scrolling for a container's relative children.
+    /// The container's size determines how much of its content is visible.
+    pub fn set_scrollable(&mut self, index: usize, enabled: bool) {
+        if index >= self.elements.len() { return; }
+        if enabled {
+            self.scroll_offsets.entry(index).or_default();
+        } else {
+            self.scroll_offsets.remove(&index);
+        }
+        self.dirty = true;
     }
     pub fn update_element(&mut self, mut element: Element) {
         let idx = element.index;

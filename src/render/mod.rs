@@ -1,6 +1,6 @@
 use std::io::{self, Write};
 use crate::app::AppState;
-use crate::layout::{measure_tree, Rect};
+use crate::layout::{layout_frame, Geometry, Layout, Rect};
 use crate::style::{Color, NamedColor, Theme};
 
 use crossterm::{
@@ -12,6 +12,9 @@ use crossterm::{
 
 mod buffer;
 mod draw;
+#[cfg(test)]
+#[path = "../../tests/scroll/mod.rs"]
+mod scroll_tests;
 
 pub use buffer::{diff, Buffer, Cell};
 
@@ -21,7 +24,7 @@ use draw::draw_element;
 pub struct Renderer {
     back: Buffer,
     front: Buffer,
-    rects: Vec<Rect>,
+    layout: Layout,
     initialized: bool,
     last_theme: Option<Theme>, // тема прошлого кадра: смена ЛЮБОГО поля темы
                                // (фон, палитра, selection) меняет маппинг
@@ -35,7 +38,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), rects: Vec::new(), initialized: false, last_theme: None }
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), initialized: false, last_theme: None }
     }
 
     pub fn render(&mut self, app: &AppState) -> io::Result<()> {
@@ -81,10 +84,7 @@ impl Renderer {
         }
 
         //1 заполняем фронт буфер (без stdout)
-        self.front.cells.fill(Cell { ch: ' ', fg: Color::WHITE, bg: Some(theme.background), ..Default::default() });
-        self.rects = measure_tree(app, trm_w, trm_h);
-        let root = &app.elements[0];
-        draw_element(&mut self.front, &self.rects, app, root);
+        self.draw_frame(app, trm_w, trm_h);
 
         //2 сравнение буферов, в stdout уезжает только разница
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
@@ -130,19 +130,33 @@ impl Renderer {
         }
     }
 
-    // Rect элемента по индексу (нужен выделению: перевод мыши в позицию символа)
+    /// Returns the part of the element on screen inside its scroll viewport.
     pub fn rect_of(&self, index: usize) -> Option<Rect> {
-        self.rects.get(index).copied()
+        self.layout.placements.get(index).map(|placement| placement.visible.rect(index))
+    }
+
+    pub(crate) fn geometry_of(&self, index: usize) -> Option<Geometry> {
+        self.layout.placements.get(index).map(|placement| placement.area)
+    }
+
+    pub(crate) fn max_scroll(&self, index: usize) -> i64 {
+        self.layout.placements.get(index).map_or(0, |placement| placement.max_scroll)
+    }
+
+    fn draw_frame(&mut self, app: &AppState, w: u16, h: u16) {
+        self.front.cells.fill(Cell { bg: Some(app.theme.background), ..Default::default() });
+        self.layout = layout_frame(app, w, h);
+        for (&index, offset) in &app.scroll_offsets {
+            offset.set(offset.get().clamp(0, self.max_scroll(index)));
+        }
+        for &index in &self.layout.paint_order {
+            draw_element(&mut self.front, self.layout.placements[index], app, &app.elements[index]);
+        }
     }
 
     pub fn hit_test(&self, x: u16, y: u16) -> Option<usize> {
-        let (x, y) = (x as u32, y as u32);//u32: x+w может переполнить u16
-        for r in self.rects.iter().rev() {
-            if x >= r.x as u32 && x < r.x as u32 + r.w as u32 && y >= r.y as u32 && y < r.y as u32 + r.h as u32 {
-                return Some(r.index);
-            }
-        }
-        None
+        self.layout.paint_order.iter().rev().copied()
+            .find(|&index| self.layout.placements[index].visible.contains(x, y))
     }
 }
 

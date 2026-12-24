@@ -34,14 +34,14 @@ fn el_text(el: &Element) -> Option<&str> {
 }
 
 pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16, y: u16) -> u16 {
-    let Some(rect) = r.rect_of(target) else { return 0 };
+    let Some(rect) = r.geometry_of(target) else { return 0 };
     let el = &app.elements[target];
     let inset = content_inset(el);
     let col = x.saturating_sub(rect.x.saturating_add(inset));
-    let row = y.saturating_sub(rect.y.saturating_add(inset)); 
-    let line_len = rect.w.saturating_sub(inset * 2) as usize;
+    let row = (i64::from(y) - rect.y - i64::from(inset)).max(0) as usize;
+    let line_len = rect.w.saturating_sub(inset.saturating_mul(2)) as usize;
     let len = el.data.selectable_len();
-    (row as usize * line_len + col as usize).min(len) as u16
+    (row * line_len + col as usize).min(len).min(usize::from(u16::MAX)) as u16
 }
 
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
