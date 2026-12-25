@@ -115,9 +115,8 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
 }
 
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
+    let ElementData::InputData { caret, value, .. } = &app.elements[app.focused].data else { return };
     if app.head.is_none() {
-        let ElementData::InputData { caret, .. } = &app.elements[app.focused].data
-            else { return }; // фокус не в инпуте — выделение не с чего начинать
         app.anchor = Some((app.focused, *caret as u16));
         app.head = Some((app.focused, *caret as u16));
     }
@@ -139,7 +138,9 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
             } else {
                 ((pos as usize + l).min(limit)) as u16
             }
-        }
+        }, 
+        Event::ShiftHome => 0,
+        Event::ShiftEnd  => value.chars().count() as u16,
         _ => return,
     };
     app.head = Some((el, new_pos));

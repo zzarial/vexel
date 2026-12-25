@@ -6,41 +6,41 @@ use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focu
 use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, same_selection_group, selection_text};
 
 pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_event: Event) {
-    if let Some(target) = r.hit_test(x, y) {
-        if matches!(app.elements.get(target).map(|e| &e.data), Some(ElementData::BoxData { .. })) {
-            app.set_general(target);
-            return;
-        }
-        let mode = app.elements.get(target).map_or(FocusMode::None, |el| el.focus_mode);
-        if mode == FocusMode::None { return; } 
-        if mode == FocusMode::Click && app.focused != target {
-            let old = app.focused;
-            call_on_unfocus(app, old);
-            bubble_unfocus(app, old);
+if let Some(target) = r.hit_test(x, y) {
+if matches!(app.elements.get(target).map(|e| &e.data), Some(ElementData::BoxData { .. })) {
+    app.set_general(target);
+    return;
+}
+let mode = app.elements.get(target).map_or(FocusMode::None, |el| el.focus_mode);
+if mode == FocusMode::None { return; } 
+if mode == FocusMode::Click && app.focused != target {
+    let old = app.focused;
+    call_on_unfocus(app, old);
+    bubble_unfocus(app, old);
 
-            call_on_focus(app, target);
-            bubble_focus(app, target);
-            app.focused = target;
-        }
-        call_on_click(app, target, cb_event);
-    }
+    call_on_focus(app, target);
+    bubble_focus(app, target);
+    app.focused = target;
+}
+call_on_click(app, target, cb_event);
+}
 }
 
 pub(crate) fn mouse_down(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
-    app.anchor = None;
-    app.head = None;
-    let Some(target) = r.hit_test(x, y) else { return };
-    if !is_selectable(app, target) { return; }
-    let pos = pos_in_element(app, r, target, x, y);
-    app.anchor = Some((target, pos));
-    app.head = Some((target, pos));
+app.anchor = None;
+app.head = None;
+let Some(target) = r.hit_test(x, y) else { return };
+if !is_selectable(app, target) { return; }
+let pos = pos_in_element(app, r, target, x, y);
+app.anchor = Some((target, pos));
+app.head = Some((target, pos));
 }
 
 pub(crate) fn mouse_drag(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
-    let Some((el, _)) = app.anchor else { return };
-    let Some(target) = r.hit_test(x, y) else { return };
-    if target != el && !same_selection_group(app, el, target) { return; }
-    let pos = pos_in_element(app, r, target, x, y);
+let Some((el, _)) = app.anchor else { return };
+let Some(target) = r.hit_test(x, y) else { return };
+if target != el && !same_selection_group(app, el, target) { return; }
+let pos = pos_in_element(app, r, target, x, y);
     app.head = Some((target, pos));
 }
 
