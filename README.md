@@ -21,7 +21,6 @@ family = "My App Icons"
 [icons.folder]
 codepoint = "U+E100"
 svg = "folder.svg"
-fallback = ">"
 ```
 
 Для готового шрифта добавь `font = "icons.ttf"` в `[pack]` и убери поля `svg`. Поддерживаются TTF и OTF с одним начертанием. Для сборки из SVG используй монохромные контуры с `viewBox`. Текст, встроенные изображения и градиенты перед экспортом нужно заменить контурами.
@@ -42,14 +41,18 @@ python3 tools/vexel_icons.py run --pack target/demo-icons -- cargo run --example
 ```rust
 let folder = catalog::ICONS.resolve("folder")?;
 let label = format!("{folder} Открыть");
-let button = Element::button("open", &label, Style::default());
+let button = Element::button("open", label.trim_start(), Style::default());
 ```
+
+Если шрифт недоступен, `resolve` возвращает пустую строку для известной иконки. Для каталогов, сгенерированных предыдущей версией утилиты, пересобери пак и обнови `catalog.rs`.
 
 Сборка требует Python 3.11+, Fontconfig и, для SVG, FontForge с поддержкой Python. Утилита `run` открывает отдельный экземпляр Kitty под Linux, подключает шрифты и передаёт приложению список активных паков в `VEXEL_ICON_PACKS`. Можно передать `--pack` несколько раз, если коды символов между паками различаются.
 
-### Иконки в уже открытом Kitty
+### Иконки в foot
 
-В демо `>` — запасная подпись папки. Vexel выбирает её, когда в окружении приложения отсутствует `vexel-demo` в списке `VEXEL_ICON_PACKS`.
+Если шрифт пака установлен и доступен Fontconfig, сгенерированный каталог подхватывает его автоматически при обычном запуске приложения в foot. После установки нового шрифта открой новое окно foot, чтобы терминал обновил список шрифтов.
+
+### Иконки в уже открытом Kitty
 
 Если `Vexel Demo Icons` установлен через Fontconfig, его можно подключить в `kitty.conf`:
 

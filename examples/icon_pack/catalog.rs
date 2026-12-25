@@ -4,7 +4,8 @@ use vexel::icons::{Icon, IconPack};
 pub const ICONS: IconPack = IconPack::new(
     "vexel-demo",
     &[
-        Icon::new("folder", "\u{e100}", ">"),
-        Icon::new("settings", "\u{e101}", "*"),
+        Icon::new("folder", "\u{e100}"),
+        Icon::new("settings", "\u{e101}"),
     ],
-);
+)
+.with_font_family("Vexel Demo Icons");
