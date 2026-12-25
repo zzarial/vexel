@@ -106,7 +106,12 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
     let row = (i64::from(y) - rect.y - i64::from(inset)).max(0) as usize;
     let line_len = rect.w.saturating_sub(inset.saturating_mul(2)) as usize;
     let len = el.data.selectable_len();
-    (row * line_len + col as usize).min(len).min(usize::from(u16::MAX)) as u16
+    let pos = if let ElementData::TextData(text) = &el.data {
+        crate::text::rows(text, line_len).nth(row).map_or(len, |line| line.position(col.into()))
+    } else {
+        (row * line_len + usize::from(col)).min(len)
+    };
+    pos.min(usize::from(u16::MAX)) as u16
 }
 
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
@@ -123,9 +128,16 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
         Event::ShiftRight => ((pos as usize + 1).min(limit)) as u16,
         Event::ShiftUp | Event::ShiftDown => {
             let l = inner_width(app, el);
-            match event {
-                Event::ShiftUp => pos.saturating_sub(l as u16),
-                _ => ((pos as usize + l).min(limit)) as u16,
+            if let ElementData::TextData(text) = &app.elements[el].data {
+                let lines: Vec<_> = crate::text::rows(text, l).collect();
+                let row = lines.partition_point(|line| line.start <= usize::from(pos)) - 1;
+                let column = usize::from(pos) - lines[row].start;
+                let next = if event == Event::ShiftUp { row.saturating_sub(1) } else { (row + 1).min(lines.len() - 1) };
+                lines[next].position(column).min(usize::from(u16::MAX)) as u16
+            } else if event == Event::ShiftUp {
+                pos.saturating_sub(l as u16)
+            } else {
+                ((pos as usize + l).min(limit)) as u16
             }
         }
         _ => return,

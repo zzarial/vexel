@@ -81,23 +81,18 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, th
     let inset = content_inset(el);
     let tx = x.saturating_add(inset);
     let ty = y.saturating_add(inset);
-    // перенос строк: как в draw_input. pos = row * line_len + col —
-    // та же формула, что и в pos_in_element, так что выделение совпадает с мышью
-    let line_len = usize::from(r.w.saturating_sub(inset.saturating_mul(2)));
-    if line_len == 0 { return; }
-    let rows = buf.visible_rows(ty, r.h.saturating_sub(inset.saturating_mul(2)));
-    let start = usize::from(rows.start) * line_len;
-    let count = rows.len() * line_len;
-    for (pos, ch) in text.chars().enumerate().skip(start).take(count) {
-        let row = pos / line_len;
-        let col = pos % line_len;
-        // фон ячейки: выделение > юзерский фон > тема
-        let bg = if is_selected(pos, sel) {
-            theme.selection_bg
-        } else {
-            bg_fallback(el.style.background, theme)
-        };
-        buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
+    let width = usize::from(r.w.saturating_sub(inset.saturating_mul(2)));
+    if width == 0 { return; }
+    let visible = buf.visible_rows(ty, r.h.saturating_sub(inset.saturating_mul(2)));
+    for (y, row) in visible.clone().zip(crate::text::rows(text, width).skip(visible.start.into())) {
+        for (col, ch) in row.text.chars().enumerate() {
+            let bg = if is_selected(row.start + col, sel) {
+                theme.selection_bg
+            } else {
+                bg_fallback(el.style.background, theme)
+            };
+            buf.set(tx.saturating_add(col as u16), ty.saturating_add(y), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
+        }
     }
 }
 

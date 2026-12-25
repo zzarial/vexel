@@ -211,7 +211,7 @@ fn flow_size(app: &AppState, el: &Element, width: u16, height: Option<u16>) -> (
     let inner_w = w.saturating_sub(inset);
     let content_height = match &el.data {
         ElementData::TextData(text) | ElementData::LabelData(text) => {
-            let rows = text.chars().count().div_ceil(usize::from(inner_w.max(1)));
+            let rows = crate::text::rows(text, usize::from(inner_w)).count();
             rows.max(1).min(usize::from(u16::MAX)) as u16
         }
         ElementData::BoxData { .. } => {

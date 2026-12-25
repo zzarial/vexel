@@ -7,6 +7,7 @@ mod app;
 mod element;
 mod style;
 mod widgets;
+mod text;
 
 pub use app::{install_panic_hook, AppState};
 pub use element::{

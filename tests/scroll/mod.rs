@@ -181,3 +181,21 @@ fn auto_sized_groups_keep_each_child_in_the_scroll_flow() {
     assert_eq!(renderer.front.cells[0].ch, 'c');
     assert_eq!(renderer.front.cells[8].ch, 'e');
 }
+
+#[test]
+fn wrapped_words_keep_mouse_offsets_after_scroll() {
+    let mut app = AppState::new();
+    app.push_child(Element::container("box", Style { height: Some(2), ..Style::default() }));
+    app.set_scrollable(1, true);
+    app.push_child(Element::text("text", "раз два три", Style::default()));
+    let mut renderer = Renderer::new();
+    renderer.front = Buffer::new(6, 2);
+    renderer.draw_frame(&app, 6, 2);
+    assert_eq!(renderer.front.cells[6].ch, 'д');
+    dispatch(Event::Scroll { x: 0, y: 0, delta: 1 }, &mut app, &renderer);
+    renderer.draw_frame(&app, 6, 2);
+    assert_eq!(renderer.front.cells[6].ch, 'т');
+    dispatch(Event::MouseDown { x: 1, y: 0 }, &mut app, &renderer);
+    dispatch(Event::MouseDrag { x: 2, y: 1 }, &mut app, &renderer);
+    assert_eq!(app.sel_range(2), Some((5, 10)));
+}
