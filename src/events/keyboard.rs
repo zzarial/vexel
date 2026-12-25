@@ -14,15 +14,18 @@ fn collect_children(app: &AppState, index: usize, out: &mut Vec<usize>) {
 }
 
 fn chain_general(app: &mut AppState, event: Event) -> bool {
+    let general = app.general_focused;
     let mut order = Vec::new();
-    collect_children(app, app.general_focused, &mut order);
+    collect_children(app, general, &mut order);
     if let Some(pos) = order.iter().position(|&i| i == app.focused) {
         let idx = order.remove(pos);
         order.insert(0, idx);
     }
     for index in order {
         if call_on_key(app, index, event.clone()) {
-            app.focused = index;
+            if app.general_focused == general {
+                app.focused = index;
+            }
             return true;
         }
     }
