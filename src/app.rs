@@ -21,6 +21,7 @@ pub struct AppState {
     pub head: Option<(usize, u16)>,
     pub hover: Option<usize>,
     pub(crate) scroll_offsets: HashMap<usize, Cell<i64>>,
+    class_styles: HashMap<String, Style>,
 }
 
 impl AppState {
@@ -34,6 +35,7 @@ impl AppState {
             parent: 0,
             code: None,
             focus_mode: FocusMode::None,
+            class: String::new(),
         };
         let root_index = root.index;
         Self {
@@ -50,6 +52,7 @@ impl AppState {
             head: None,
             hover: None,
             scroll_offsets: HashMap::new(),
+            class_styles: HashMap::new(),
         }
     }
 
@@ -58,6 +61,7 @@ impl AppState {
         let idx = self.elements.len();
         element.index = idx;
         element.parent = self.cursor;
+        self.apply_class_style(&mut element);
         self.elements.push(element);
         self.elements[self.cursor].children.push(idx);
         self.prev = self.cursor;
@@ -69,6 +73,7 @@ impl AppState {
         let copy = self.cursor;
         self.cursor_up();
         element.parent = self.cursor;
+        self.apply_class_style(&mut element);
         self.elements.push(element);
         self.elements[self.cursor].children.push(idx);
         self.prev = copy;
@@ -85,6 +90,21 @@ impl AppState {
     // Find the first element with this ID.
     pub fn find_id(&self, id: &str) -> Option<usize> {
         self.elements.iter().position(|element| element.id == id)
+    }
+
+    pub fn set_class_style(&mut self, class: &str, style: Style) {
+        if class.is_empty() { return; }
+        for element in self.elements.iter_mut().filter(|element| element.class == class) {
+            element.style = style.clone();
+        }
+        self.class_styles.insert(class.to_owned(), style);
+        self.dirty = true;
+    }
+
+    fn apply_class_style(&self, element: &mut Element) {
+        if let Some(style) = self.class_styles.get(&element.class) {
+            element.style = style.clone();
+        }
     }
 
     // Redraw only when the text changes.
@@ -126,7 +146,12 @@ impl AppState {
     }
     pub fn update_element(&mut self, mut element: Element) {
         let idx = element.index;
-        let Some(slot) = self.elements.get_mut(idx) else { return };
+        let Some(current) = self.elements.get(idx) else { return };
+        if current.class != element.class {
+            self.apply_class_style(&mut element);
+            self.dirty = true;
+        }
+        let slot = &mut self.elements[idx];
         element.parent = slot.parent;
         if element.children.is_empty() {
             element.children = std::mem::take(&mut slot.children);
@@ -188,16 +213,6 @@ impl AppState {
         }
     }
 
-    pub fn sel_range(&self, el: usize) -> Option<(usize, usize)> {
-        match (self.anchor, self.head) {
-            (Some((ea, a)), Some((eh, b))) if ea == eh && ea == el => {
-                let end = b.max(a) as usize;
-                let end = end.min(self.elements.get(el).map_or(0, |e| e.data.selectable_len()));
-                Some((a.min(b) as usize, end))
-            }
-            _ => None,
-        }
-    }
 }
 
 impl Default for AppState {

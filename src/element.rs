@@ -2,31 +2,6 @@ use crate::app::AppState;
 use crate::events::Event;
 use crate::style::Style;
 
-// фокусная политика элемента: кого трогает мышь и клавиатурный каскад
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum FocusMode {
-    None,  // мышь и каскад игнорируют
-    Click, // фокус по клику
-    Move,  // фокус по наведению (hover)
-    Chain, // глобальный хвост каскада: страховочная сеть
-}
-
-// каретка инпута: Hidden не рисуем, OnFocus рисуем у сфокусированного
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum CaretMode {
-    OnFocus,
-    Hidden,
-}
-
-// куда инпут растёт при вводе: layout пересчитывает размер по тексту
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum InputExpansion {
-    None,
-    Down,
-    Right,
-    RightDown,
-}
-
 pub struct Element {
     pub id: String,
     pub index: usize,
@@ -36,6 +11,7 @@ pub struct Element {
     pub parent: usize,
     pub code: Option<ElementCode>,
     pub focus_mode: FocusMode,
+    pub class: String,
 }
 
 impl Element {
@@ -49,6 +25,7 @@ impl Element {
             parent: 0,
             code: None,
             focus_mode: FocusMode::None,
+            class: String::new(),
         }
     }
   
@@ -85,6 +62,7 @@ pub fn clone_element(el: &Element) -> Element {
         parent: el.parent,
         code: None,
         focus_mode: el.focus_mode,
+        class: el.class.clone(),
     }
   }
 
@@ -129,3 +107,24 @@ pub struct ElementCode {
     pub on_change: Option<ChangeCb>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FocusMode {
+    None,  // мышь и каскад игнорируют
+    Click, // фокус по клику
+    Move,  // фокус по наведению (hover)
+    Chain, // глобальный хвост каскада: страховочная сеть
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum CaretMode {
+    OnFocus,
+    Hidden,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum InputExpansion {
+    None,
+    Down,
+    Right,
+    RightDown,
+}

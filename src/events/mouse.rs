@@ -3,7 +3,7 @@ use crate::element::{ElementData, FocusMode};
 use crate::render::Renderer;
 use super::Event;
 use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_unfocus};
-use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, selection_text};
+use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, same_selection_group, selection_text};
 
 pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_event: Event) {
     if let Some(target) = r.hit_test(x, y) {
@@ -39,12 +39,13 @@ pub(crate) fn mouse_down(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
 pub(crate) fn mouse_drag(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
     let Some((el, _)) = app.anchor else { return };
     let Some(target) = r.hit_test(x, y) else { return };
-    if target != el { return; } //TODO: add class selsect
+    if target != el && !same_selection_group(app, el, target) { return; }
     let pos = pos_in_element(app, r, target, x, y);
-    app.head = Some((el, pos));
+    app.head = Some((target, pos));
 }
 
 pub(crate) fn mouse_up(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
+    mouse_drag(app, r, x, y);
     if let Some(text) = selection_text(app) {
         copy_to_clipboard(&text);
     } else {

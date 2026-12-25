@@ -21,24 +21,16 @@ use vexel::{
 
 #[path = "icon_pack/catalog.rs"]
 mod icon_catalog;
+#[path = "test/styles.rs"]
+mod styles;
+
+use styles::button_style;
 
 // ───────────── хелперы для работы с состоянием ─────────────
 
 // верхняя строка: последнее событие. по ней видно, что события доходят
 fn set_status(app: &mut AppState, text: &str) {
     app.set_text("status", &format!("event: {text}"));
-}
-
-// общий стиль кнопок: рамка, чтобы было видно, где кончается зона клика.
-// y не нужен — в потоке кнопка встанет после предыдущей
-fn button_style(x: i16, width: u16) -> Style {
-    Style {
-        x,
-        width: Some(width),
-        height: Some(3),
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
-        ..Default::default()
-    }
 }
 
 // хелпер: навешивает on_focus и on_unfocus на контейнер — при наведении бордер подсвечивается, при уходе возвращает серый.
@@ -740,20 +732,31 @@ fn build_scroll(app: &mut AppState) {
         height: Some(7),
         ..Default::default()
     }));
-    app.set_scrollable(app.cursor, true);
+    let content = app.cursor;
+    app.set_scrollable(content, true);
+    app.set_class_style("scroll_text", styles::scroll_text_style());
 
-    app.push_child(Element::text(
-        "scroll_text",
+    let paragraphs = [
         concat!(
             "Утром мы вышли из посёлка и пошли вдоль реки. ",
-            "После ночного дождя тропа размокла, и на свежей глине виднелись следы косули. ",
+            "После ночного дождя тропа размокла, и на свежей глине виднелись следы косули.",
+        ),
+        concat!(
             "У старого моста мы остановились сверить карту. За мостом начинался крутой подъём, ",
             "а дальше лес редел и становилось видно озеро. На берегу стояла пустая лодка, ",
-            "привязанная к низкой берёзе. Мы пообедали у воды и вернулись через сосновый лес. ",
+            "привязанная к низкой берёзе.",
+        ),
+        concat!(
+            "Мы пообедали у воды и вернулись через сосновый лес. ",
             "К вечеру ветер разогнал облака, и на мокрой дороге отражались фонари посёлка.",
         ),
-        Style { x: 1, ..Default::default() },
-    ));
+    ];
+    for (index, paragraph) in paragraphs.into_iter().enumerate() {
+        let mut text = Element::text(&format!("scroll_text_{index}"), paragraph, Style::default());
+        text.class = "scroll_text".into();
+        app.cursor = content;
+        app.push_child(text);
+    }
 }
 
 // debug-бокс: живой снимок AppState. подписи статичные, значения обновляются

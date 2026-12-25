@@ -2,21 +2,86 @@ use crate::app::AppState;
 use crate::element::{Element, ElementData};
 use crate::layout::{content_inset, inner_width};
 use crate::render::Renderer;
+use crate::style::Position;
 use super::Event;
 
-// текст выделения
+struct Selection<'a> {
+    elements: &'a [usize],
+    start: usize,
+    end: usize,
+}
+
+impl<'a> Selection<'a> {
+    fn from_app(app: &'a AppState) -> Option<Self> {
+        let (anchor, start) = app.anchor?;
+        let (head, end) = app.head?;
+        let element = app.elements.get(anchor)?;
+        if anchor == head {
+            return Some(Self {
+                elements: std::slice::from_ref(&element.index),
+                start: usize::from(start.min(end)),
+                end: usize::from(start.max(end)),
+            });
+        }
+        if !same_selection_group(app, anchor, head) { return None; }
+
+        let siblings = &app.elements.get(element.parent)?.children;
+        let first = siblings.iter().position(|&index| index == anchor)?;
+        let last = siblings.iter().position(|&index| index == head)?;
+        let (first, last, start, end) = if first <= last {
+            (first, last, start, end)
+        } else {
+            (last, first, end, start)
+        };
+        Some(Self {
+            elements: &siblings[first..=last],
+            start: usize::from(start),
+            end: usize::from(end),
+        })
+    }
+
+    fn range(&self, app: &AppState, index: usize) -> Option<(usize, usize)> {
+        let first = self.elements[0];
+        if first != index && !same_selection_group(app, first, index) { return None; }
+        let len = app.elements[index].data.selectable_len();
+        let start = if first == index { self.start.min(len) } else { 0 };
+        let end = if self.elements.last() == Some(&index) { self.end.min(len) } else { len };
+        Some((start, end))
+    }
+}
+
+impl AppState {
+    pub fn sel_range(&self, index: usize) -> Option<(usize, usize)> {
+        let selection = Selection::from_app(self)?;
+        if !selection.elements.contains(&index) { return None; }
+        selection.range(self, index)
+    }
+}
+
+pub(crate) fn same_selection_group(app: &AppState, first: usize, second: usize) -> bool {
+    let (Some(first), Some(second)) = (app.elements.get(first), app.elements.get(second)) else {
+        return false;
+    };
+    !first.class.is_empty()
+        && first.class == second.class
+        && first.parent == second.parent
+        && [first, second].into_iter().all(|element| {
+            element.style.visible
+                && element.style.position == Position::Relative
+                && matches!(element.data, ElementData::TextData(_))
+        })
+}
+
 pub(crate) fn selection_text(app: &AppState) -> Option<String> {
-    let (ea, a) = app.anchor?;
-    let (eh, b) = app.head?;
-    if ea != eh || a == b { return None; }
-    let text = el_text(&app.elements[ea])?;
-    let copied: String = text.chars()
-        .skip(a.min(b) as usize)
-        .take((b.max(a) - a.min(b)) as usize)
-        .collect::<String>()
-        .trim_end()
-        .to_string();
-    if copied.is_empty() { None } else { Some(copied) }
+    let selection = Selection::from_app(app)?;
+    let parts: Vec<String> = selection.elements.iter().filter_map(|&index| {
+        let (start, end) = selection.range(app, index)?;
+        let text = el_text(&app.elements[index])?;
+        Some(text.chars().skip(start).take(end - start).collect())
+    }).collect();
+    let copied = parts.join("\n");
+    let trimmed = copied.trim_end();
+    if trimmed.is_empty() { None } else { Some(trimmed.to_string()) }
 }
 
 pub(crate) fn is_selectable(app: &AppState, index: usize) -> bool {

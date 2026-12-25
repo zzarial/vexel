@@ -38,7 +38,7 @@ impl Default for Style {
     }
 }
 
-// атрибуты текста: все комбинации 3 флагов (2^3)
+// атрибуты текста
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum TextStyle {
     #[default]
