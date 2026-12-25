@@ -6,8 +6,68 @@ TUI-библиотека на Rust под AI-агентов. Узкий инст
 
 ```bash
 cargo check
-cargo run --example test   
+cargo run --example test
 ```
+
+## Пакеты иконок
+
+В `icons.toml` укажи ID пака, семейство шрифта и иконки. Коды из области Unicode для частного использования закрепляются за иконками, поэтому при добавлении SVG существующие коды стоит сохранять.
+
+```toml
+[pack]
+id = "my-app"
+family = "My App Icons"
+
+[icons.folder]
+codepoint = "U+E100"
+svg = "folder.svg"
+fallback = ">"
+```
+
+Для готового шрифта добавь `font = "icons.ttf"` в `[pack]` и убери поля `svg`. Поддерживаются TTF и OTF с одним начертанием. Для сборки из SVG используй монохромные контуры с `viewBox`. Текст, встроенные изображения и градиенты перед экспортом нужно заменить контурами.
+
+```bash
+python3 tools/vexel_icons.py run --manifest examples/icon_pack/icons.toml -- cargo run --example test
+```
+
+`run --manifest` собирает пакет во временном каталоге и очищает его после закрытия окна. Чтобы сохранить пакет и сгенерированный Rust-каталог, используй `build`:
+
+```bash
+python3 tools/vexel_icons.py build examples/icon_pack/icons.toml --out target/demo-icons
+python3 tools/vexel_icons.py run --pack target/demo-icons -- cargo run --example test
+```
+
+Подключи сгенерированный `catalog.rs` как модуль приложения и используй его `ICONS`:
+
+```rust
+let folder = catalog::ICONS.resolve("folder")?;
+let label = format!("{folder} Открыть");
+let button = Element::button("open", &label, Style::default());
+```
+
+Сборка требует Python 3.11+, Fontconfig и, для SVG, FontForge с поддержкой Python. Утилита `run` открывает отдельный экземпляр Kitty под Linux, подключает шрифты и передаёт приложению список активных паков в `VEXEL_ICON_PACKS`. Можно передать `--pack` несколько раз, если коды символов между паками различаются.
+
+### Иконки в уже открытом Kitty
+
+В демо `>` — запасная подпись папки. Vexel выбирает её, когда в окружении приложения отсутствует `vexel-demo` в списке `VEXEL_ICON_PACKS`.
+
+Если `Vexel Demo Icons` установлен через Fontconfig, его можно подключить в `kitty.conf`:
+
+```conf
+symbol_map U+E100 Vexel Demo Icons
+narrow_symbols U+E100 1
+env VEXEL_ICON_PACKS=vexel-demo
+```
+
+`symbol_map` выбирает шрифт для символа папки, а `narrow_symbols` отводит ему одну ячейку. После перезагрузки конфига через `Ctrl+Shift+F5` открой новую вкладку, чтобы новая оболочка получила `VEXEL_ICON_PACKS`.
+
+В старой вкладке с уже применённым `symbol_map` можно запустить демо с переменной только на время команды:
+
+```bash
+VEXEL_ICON_PACKS=vexel-demo cargo run --example test
+```
+
+Чтобы проверить глиф папки отдельно от приложения, выполни `printf '\uE100\n'` в Kitty. Если приложение уже знает, что терминал настроен, оно может явно включить глифы через `ICONS.with_font(true)`.
 
 ## Ядро
 

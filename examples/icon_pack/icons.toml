@@ -1,0 +1,13 @@
+[pack]
+id = "vexel-demo"
+family = "Vexel Demo Icons"
+
+[icons.folder]
+codepoint = "U+E100"
+svg = "folder.svg"
+fallback = ">"
+
+[icons.settings]
+codepoint = "U+E101"
+svg = "settings.svg"
+fallback = "*"
