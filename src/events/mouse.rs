@@ -88,7 +88,7 @@ pub fn close_overlay(app: &mut AppState) {
     let old = app.focused;
     call_on_unfocus(app, old);
     bubble_unfocus(app, old);
-    app.hide_subtree(overlay);
+    app.set_subtree_visible(overlay, false);
     app.overlay = None;
     app.close_general();
     let new = app.focused;

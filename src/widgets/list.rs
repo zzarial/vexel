@@ -13,7 +13,7 @@ impl Element {
         let el_id = id.to_string();
         el.code = Some(ElementCode {
             on_key: Some(Box::new(move |event: Event, app: &mut AppState| {
-                let Some(index) = app.elements.iter().position(|e| e.id == el_id) else { return false };
+                let Some(index) = app.find_id(&el_id) else { return false };
                 match event {
                     Event::Up   => { app.elements[index].data.list_up(); true }
                     Event::Down => { app.elements[index].data.list_down(); true }

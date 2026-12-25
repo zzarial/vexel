@@ -33,41 +33,9 @@ mod icon_catalog;
 
 // ───────────── хелперы для работы с состоянием ─────────────
 
-// индекс элемента по id. None = такого элемента нет
-fn find_id(app: &AppState, id: &str) -> Option<usize> {
-    app.elements.iter().position(|el| el.id == id)
-}
-
-// показать/скрыть элемент вместе со всеми вложенными
-fn set_visible_tree(app: &mut AppState, index: usize, visible: bool) {
-    let Some(el) = app.elements.get_mut(index) else { return };
-    el.style.visible = visible;
-    let children = el.children.clone();
-    for child in children {
-        set_visible_tree(app, child, visible);
-    }
-}
-
-// delete_element = visible=false + снятие фокуса. детей гасим руками
-fn hide_tree(app: &mut AppState, index: usize) {
-    let children = app.elements[index].children.clone();
-    app.delete_element(index);
-    for child in children {
-        hide_tree(app, child);
-    }
-}
-
-// заменить содержимое текста. update_element принимает элемент целиком
-fn set_text(app: &mut AppState, id: &str, text: &str) {
-    let Some(index) = find_id(app, id) else { return };
-    let mut el = clone_element(&app.elements[index]);
-    el.data = ElementData::TextData(text.to_string());
-    app.update_element(el);
-}
-
 // верхняя строка: последнее событие. по ней видно, что события доходят
 fn set_status(app: &mut AppState, text: &str) {
-    set_text(app, "status", &format!("event: {text}"));
+    app.set_text("status", &format!("event: {text}"));
 }
 
 // общий стиль кнопок: рамка, чтобы было видно, где кончается зона клика.
@@ -86,11 +54,11 @@ fn button_style(x: i16, width: u16) -> Style {
 // код ДОПОЛНЯЕТСЯ, а не заменяется: у элемента могут уже быть колбэки
 // (on_tick debug-бокса) — замена целиком их стирала
 fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
-    let Some(index) = find_id(app, box_id) else { return };
+    let Some(index) = app.find_id(box_id) else { return };
     let el = &mut app.elements[index];
     let mut code = el.code.take().unwrap_or_default();
     code.on_focus = Some(Box::new(move |app: &mut AppState, _idx| {
-        let Some(i) = find_id(app, box_id) else { return false };
+        let Some(i) = app.find_id(box_id) else { return false };
         if let Some(ref mut border) = app.elements[i].style.border {
             border.color = highlight;
             true
@@ -99,7 +67,7 @@ fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
         }
     }));
     code.on_unfocus = Some(Box::new(move |app: &mut AppState, _idx| {
-        let Some(i) = find_id(app, box_id) else { return false };
+        let Some(i) = app.find_id(box_id) else { return false };
         if let Some(ref mut border) = app.elements[i].style.border {
             border.color = Color::Named(NamedColor::BrightBlack);
             true
@@ -165,7 +133,7 @@ fn build_colors(app: &mut AppState) {
 
     // cursor на контейнер -> push_child кладёт текст внутрь него.
     // дети стекаются сами: title, потом 16 цветов подряд (margin 0, плотный список)
-    app.cursor = find_id(app, "box_colors").expect("box_colors");
+    app.cursor = app.find_id("box_colors").expect("box_colors");
     app.push_child(Element::text("colors_title", "NamedColor", Style {
         x: 1,
         width: Some(15),
@@ -193,7 +161,7 @@ fn build_colors(app: &mut AppState) {
         ("color_bright_white", "BrightWhite", NamedColor::BrightWhite),
     ];
     for (id, label, color) in colors {
-        app.cursor = find_id(app, "box_colors").expect("box_colors");
+        app.cursor = app.find_id("box_colors").expect("box_colors");
         app.push_child(Element::text(id, label, Style {
             x: 1,
             width: Some(15),
@@ -224,7 +192,7 @@ fn build_rgb(app: &mut AppState) {
         ("rgb_yellow", "Rgb(255,255,80)", Rgb { r: 255, g: 255, b: 80 }),
     ];
     for (id, label, rgb) in foreground {
-        app.cursor = find_id(app, "box_rgb").expect("box_rgb");
+        app.cursor = app.find_id("box_rgb").expect("box_rgb");
         app.push_child(Element::text(id, label, Style {
             x: 1,
             width: Some(28),
@@ -240,7 +208,7 @@ fn build_rgb(app: &mut AppState) {
         ("rgb_bg_3", "background Rgb(0,90,90)", Rgb { r: 0, g: 90, b: 90 }),
     ];
     for (id, label, rgb) in backgrounds {
-        app.cursor = find_id(app, "box_rgb").expect("box_rgb");
+        app.cursor = app.find_id("box_rgb").expect("box_rgb");
         app.push_child(Element::text(id, label, Style {
             x: 1,
             width: Some(28),
@@ -251,7 +219,7 @@ fn build_rgb(app: &mut AppState) {
     }
 
     // цвет + фон одновременно
-    app.cursor = find_id(app, "box_rgb").expect("box_rgb");
+    app.cursor = app.find_id("box_rgb").expect("box_rgb");
     app.push_child(Element::text("rgb_both", "white on Rgb(120,0,60)", Style {
         x: 1,
         width: Some(28),
@@ -286,7 +254,7 @@ fn build_text_styles(app: &mut AppState) {
         ("style_all", "BoldItalicUnderline", TextStyle::BoldItalicUnderline),
     ];
     for (id, label, text_style) in styles {
-        app.cursor = find_id(app, "box_styles").expect("box_styles");
+        app.cursor = app.find_id("box_styles").expect("box_styles");
         app.push_child(Element::text(id, label, Style {
             x: 1,
             width: Some(20),
@@ -329,7 +297,7 @@ fn build_controls(app: &mut AppState, folder: &str) {
         on_click: Some(Box::new(move |_, app: &mut AppState| {
             let n = clicks.get() + 1;
             clicks.set(n);
-            let Some(index) = find_id(app, "counter") else { return false};
+            let Some(index) = app.find_id("counter") else { return false};
             if let ElementData::ButtonData { label } = &mut app.elements[index].data {
                 *label = format!("count: {n}");
                 true
@@ -339,7 +307,7 @@ fn build_controls(app: &mut AppState, folder: &str) {
         })),
         ..Default::default()
     });
-    app.cursor = find_id(app, "box_controls").expect("box_controls");
+    app.cursor = app.find_id("box_controls").expect("box_controls");
     app.push_child(counter);
 
     // остальные кнопки кладутся через push_sibling:
@@ -348,13 +316,13 @@ fn build_controls(app: &mut AppState, folder: &str) {
     let mut toggle = Element::button("toggle", "toggle red", button_style(1, 26));
     toggle.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
-            let Some(index) = find_id(app, "red_target") else { return false };
+            let Some(index) = app.find_id("red_target") else { return false };
             if app.elements[index].style.visible {
-                hide_tree(app, index);
+                app.set_subtree_visible(index, false);
                 set_status(app, "hidden: red_target");
                 true
             } else {
-                set_visible_tree(app, index, true);
+                app.set_subtree_visible(index, true);
                 set_status(app, "shown: red_target");
                 false
             }
@@ -367,8 +335,8 @@ fn build_controls(app: &mut AppState, folder: &str) {
     let mut remove = Element::button("remove", "remove red", button_style(1, 26));
     remove.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
-            let Some(index) = find_id(app, "red_target") else { return false };
-            hide_tree(app, index);
+            let Some(index) = app.find_id("red_target") else { return false };
+            app.set_subtree_visible(index, false);
             set_status(app, "delete_element: red_target");
             true
         })),
@@ -406,7 +374,7 @@ fn build_controls(app: &mut AppState, folder: &str) {
                 // Esc и Click сюда не доходят: Esc ловит main, Click идёт в on_click
                 _ => return false,
             };
-            let Some(index) = find_id(app, "arrows") else { return false };
+            let Some(index) = app.find_id("arrows") else { return false };
             if let ElementData::ButtonData { label } = &mut app.elements[index].data {
                 *label = text.to_string();
             }
@@ -424,8 +392,8 @@ const MODAL_ITEMS: [&str; 8] = [
 
 fn open_modal(app: &mut AppState) {
     // уже создавали раньше? тогда просто показать (элементы не удаляются из вектора)
-    if let Some(index) = find_id(app, "modal") {
-        set_visible_tree(app, index, true);
+    if let Some(index) = app.find_id("modal") {
+        app.set_subtree_visible(index, true);
         app.open_general(index); // пара (general, focused) в стек; focused = первый focusable = поиск
         app.overlay = Some(index);// клик мимо модалки теперь её закрывает
         set_status(app, "modal: shown");
@@ -472,7 +440,7 @@ fn open_modal(app: &mut AppState) {
                 .filter(|name| name.to_lowercase().contains(&q))
                 .copied()
                 .collect();
-            let Some(index) = find_id(app, "modal_list") else { return false };
+            let Some(index) = app.find_id("modal_list") else { return false };
             let mut el = clone_element(&app.elements[index]);
             el.data.list_replace(&filtered);
             app.update_element(el);
@@ -485,7 +453,7 @@ fn open_modal(app: &mut AppState) {
     // списка, каретку не трогают). приложение решает только «что значит выбрал».
     // push_child опускает cursor на search — курсор возвращаем на модалку,
     // иначе список станет ребёнком поисковой строки и получит h=0
-    app.cursor = find_id(app, "modal").expect("modal");
+    app.cursor = app.find_id("modal").expect("modal");
     let mut list = Element::list("modal_list", &MODAL_ITEMS, Style {
         x: 0,
         margin: 1,
@@ -498,7 +466,7 @@ fn open_modal(app: &mut AppState) {
         // Enter в списке дёргает on_select — здесь: статус + закрыть модалку.
         // имя берём из самого списка: после фильтрации индексы съехали
         code.on_select = Some(Box::new(|app: &mut AppState, item| {
-            let Some(name) = find_id(app, "modal_list")
+            let Some(name) = app.find_id("modal_list")
                 .and_then(|i| app.elements.get(i))
                 .and_then(|el| el.data.list_item(item))
             else { return true };
@@ -512,7 +480,7 @@ fn open_modal(app: &mut AppState) {
 
     // футер с хинтами: фон = фон панели, иначе ячейки текста зальются
     // цветом темы и полоса будет чужой на тёмной модалке
-    app.cursor = find_id(app, "modal").expect("modal");
+    app.cursor = app.find_id("modal").expect("modal");
     app.push_child(Element::text("modal_footer", "esc: закрыть    enter: выбрать", Style {
         x: 1,
         margin: 1,
@@ -526,11 +494,11 @@ fn open_modal(app: &mut AppState) {
     // таймер: on_tick зовётся каждый кадр главного цикла (tick в main).
     // ~5 секунд при 60 кадрах/сек, потом модалка закрывается сама
     let elapsed = Cell::new(0u32);
-    let modal_index = find_id(app, "modal").unwrap_or(0);
+    let modal_index = app.find_id("modal").unwrap_or(0);
     if let Some(slot) = app.elements.get_mut(modal_index) {
         slot.code = Some(ElementCode {
             on_tick: Some(Box::new(move |app: &mut AppState, _idx| {
-                let Some(i) = find_id(app, "modal") else { return false };
+                let Some(i) = app.find_id("modal") else { return false };
                 if !app.elements[i].style.visible {
                     elapsed.set(0);// модалку закрыли — таймер пойдёт с нуля в следующий раз
                     return false;
@@ -556,7 +524,7 @@ fn close_modal(app: &mut AppState) {
 
 // Esc: модалка открыта -> закрыть и остаться. false = закрывать нечего, main выходит
 fn close_modal_if_open(app: &mut AppState) -> bool {
-    let Some(index) = find_id(app, "modal") else { return false };
+    let Some(index) = app.find_id("modal") else { return false };
     if !app.elements[index].style.visible {
         return false;
     }
@@ -584,7 +552,7 @@ fn build_inputs(app: &mut AppState) {
     // margin 1 — щель между соседями в потоке. Редактирование СИСТЕМНОЕ:
     // дефолтный on_key инпута (из Element::input) печатает/стирает в каретку,
     // колбэк не нужен. Инпут растёт в layout: нижние соседи уезжают вниз вместе с ним
-    app.cursor = find_id(app, "box_inputs").expect("box_inputs");
+    app.cursor = app.find_id("box_inputs").expect("box_inputs");
     let mut input_down = Element::input("input_down", "direction: down", InputExpansion::Down, Style {
         x: 1,
         margin: 1,
@@ -601,7 +569,7 @@ fn build_inputs(app: &mut AppState) {
     input_down.focus_mode = FocusMode::Move; // hover фокусирует
     app.push_child(input_down);
 
-    app.cursor = find_id(app, "box_inputs").expect("box_inputs");
+    app.cursor = app.find_id("box_inputs").expect("box_inputs");
     let mut input_right = Element::input("input_right", "direction: right", InputExpansion::Right, Style {
         x: 1,
         margin: 1,
@@ -618,7 +586,7 @@ fn build_inputs(app: &mut AppState) {
     input_right.focus_mode = FocusMode::Move; // hover фокусирует
     app.push_child(input_right);
 
-    app.cursor = find_id(app, "box_inputs").expect("box_inputs");
+    app.cursor = app.find_id("box_inputs").expect("box_inputs");
     let mut input_both = Element::input("input_both", "", InputExpansion::RightDown, Style {
         x: 1,
         margin: 1,
@@ -635,7 +603,7 @@ fn build_inputs(app: &mut AppState) {
     input_both.focus_mode = FocusMode::Click; // click
     app.push_child(input_both);
 
-    app.cursor = find_id(app, "box_inputs").expect("box_inputs");
+    app.cursor = app.find_id("box_inputs").expect("box_inputs");
     let mut input_none = Element::input("input_none", "direction: none", InputExpansion::None, Style {
         x: 1,
         margin: 1,
@@ -665,7 +633,7 @@ fn build_misc(app: &mut AppState) {
 
     // 1. border у текста: draw_text рисует рамку вокруг строки. margin 1 —
     // отодвинут от верхней рамки бокса
-    app.cursor = find_id(app, "box_misc").expect("box_misc");
+    app.cursor = app.find_id("box_misc").expect("box_misc");
     app.push_child(Element::text("text_border", "text + border", Style {
         x: 1,
         margin: 1,
@@ -676,7 +644,7 @@ fn build_misc(app: &mut AppState) {
     }));
 
     // 2. красная цель для кнопок toggle / remove
-    app.cursor = find_id(app, "box_misc").expect("box_misc");
+    app.cursor = app.find_id("box_misc").expect("box_misc");
     app.push_child(Element::text(
         "red_target",
         "RED TARGET (toggle / remove)",
@@ -723,7 +691,7 @@ fn build_themes(app: &mut AppState) {
         ..Default::default()
     }));
 
-    app.cursor = find_id(app, "box_themes").expect("box_themes");
+    app.cursor = app.find_id("box_themes").expect("box_themes");
     app.push_child(Element::text(
         "themes_title",
         "темы: дефолт / кастом / светлая",
@@ -732,7 +700,7 @@ fn build_themes(app: &mut AppState) {
 
     // после title курсор стоит на title — возвращаем на контейнер,
     // иначе кнопка станет ребёнком текста и сожмётся по его высоте
-    app.cursor = find_id(app, "box_themes").expect("box_themes");
+    app.cursor = app.find_id("box_themes").expect("box_themes");
     let mut theme_default = Element::button("theme_default", "default", button_style(1, 32));
     theme_default.code = Some(ElementCode {
         on_click: Some(Box::new(|_, app: &mut AppState| {
@@ -822,7 +790,7 @@ fn build_debug(app: &mut AppState) {
         ..Default::default()
     }));
 
-    app.cursor = find_id(app, "box_debug").expect("box_debug");
+    app.cursor = app.find_id("box_debug").expect("box_debug");
     app.push_child(Element::label("debug_title", "debug", Style {
         x: 1,
         width: Some(10),
@@ -849,7 +817,7 @@ fn build_debug(app: &mut AppState) {
         ("list",    36),
     ];
     for (name, y) in rows {
-        app.cursor = find_id(app, "box_debug").expect("box_debug");
+        app.cursor = app.find_id("box_debug").expect("box_debug");
         app.push_child(Element::label(&format!("dbg_l_{name}"), name, Style {
             x: 87,
             y,
@@ -859,7 +827,7 @@ fn build_debug(app: &mut AppState) {
             color: Color::Named(NamedColor::BrightBlack),
             ..Default::default()
         }));
-        app.cursor = find_id(app, "box_debug").expect("box_debug");
+        app.cursor = app.find_id("box_debug").expect("box_debug");
         app.push_child(Element::text(&format!("dbg_v_{name}"), "-", Style {
             x: 97,
             y,
@@ -874,7 +842,7 @@ fn build_debug(app: &mut AppState) {
     // on_tick контейнера: собрать сводку, сравнить с прошлой, обновить значения.
     // String не Copy, поэтому Cell не годится — RefCell: borrow() даёт читаемый доступ
     let last = RefCell::new(String::new());
-    let Some(slot) = find_id(app, "box_debug").and_then(|i| app.elements.get_mut(i)) else { return };
+    let Some(slot) = app.find_id("box_debug").and_then(|i| app.elements.get_mut(i)) else { return };
     slot.code = Some(ElementCode {
         on_tick: Some(Box::new(move |app: &mut AppState, _idx| {
             let summary = debug_summary(app);
@@ -900,14 +868,14 @@ fn debug_summary(app: &AppState) -> String {
         _ => "-".to_string(),
     };
     // query: что видит фильтр; list: позиция выделения в отфильтрованном списке
-    let query = find_id(app, "modal_search")
+    let query = app.find_id("modal_search")
         .and_then(|i| app.elements.get(i))
         .and_then(|el| match &el.data {
             ElementData::InputData { value, .. } => Some(value.clone()),
             _ => None,
         })
         .unwrap_or_else(|| "-".to_string());
-    let list = find_id(app, "modal_list")
+    let list = app.find_id("modal_list")
         .and_then(|i| app.elements.get(i))
         .and_then(|el| match &el.data {
             ElementData::ListData { items, selected } => {
@@ -932,7 +900,6 @@ fn debug_summary(app: &AppState) -> String {
 }
 
 // разложить сводку по value-элементам. clone -> правка -> update_element,
-// как в set_text: держать &mut на элемент нельзя, пока читаем соседей
 fn update_debug(app: &mut AppState, summary: &str) {
     let ids = [
         "dbg_v_focused", "dbg_v_cursor", "dbg_v_general", "dbg_v_overlay",
@@ -942,7 +909,7 @@ fn update_debug(app: &mut AppState, summary: &str) {
     let mut parts = summary.split('|');
     for id in ids {
         let Some(val) = parts.next() else { break };
-        let Some(index) = find_id(app, id) else { continue };
+        let Some(index) = app.find_id(id) else { continue };
         let mut el = clone_element(&app.elements[index]);
         el.data = ElementData::TextData(val.to_string());
         if id == "dbg_v_dirty" {
@@ -991,7 +958,7 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_scroll",   Color::Named(NamedColor::BrightCyan));
 
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
-    app.focused = find_id(&app, "input_down").unwrap_or(0);
+    app.focused = app.find_id("input_down").unwrap_or(0);
 
     // события → диспетчер → кадр (только когда экран менялся)
     stdout.execute(EnableMouseCapture)?;

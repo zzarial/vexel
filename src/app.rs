@@ -80,6 +80,37 @@ impl AppState {
         }
     }
 
+    // Find the first element with this ID.
+    pub fn find_id(&self, id: &str) -> Option<usize> {
+        self.elements.iter().position(|element| element.id == id)
+    }
+
+    // Redraw only when the text changes.
+    pub fn set_text(&mut self, id: &str, text: &str) {
+        let Some(index) = self.find_id(id) else { return };
+        let (ElementData::TextData(value) | ElementData::LabelData(value)) =
+            &mut self.elements[index].data
+        else { return };
+        if value != text {
+            text.clone_into(value);
+            self.dirty = true;
+        }
+    }
+
+    pub fn set_subtree_visible(&mut self, index: usize, visible: bool) {
+        let Some(element) = self.elements.get(index) else { return };
+        // Hide children first so focus can move out of the branch.
+        for child in element.children.clone() {
+            self.set_subtree_visible(child, visible);
+        }
+        if visible {
+            self.elements[index].style.visible = true;
+        } else {
+            self.delete_element(index);
+        }
+        self.dirty = true;
+    }
+
     /// Enables vertical wheel scrolling for a container's relative children.
     /// The container's size determines how much of its content is visible.
     pub fn set_scrollable(&mut self, index: usize, enabled: bool) {
@@ -152,15 +183,6 @@ impl AppState {
             let parent = self.elements[current].parent;
             if parent == current { return false; } // дошли до root — клик был мимо
             current = parent;
-        }
-    }
-
-    // скрыть поддерево целиком (delete_element = visible=false)
-    pub(crate) fn hide_subtree(&mut self, index: usize) {
-        let children = self.elements[index].children.clone();
-        self.delete_element(index);
-        for child in children {
-            self.hide_subtree(child);
         }
     }
 

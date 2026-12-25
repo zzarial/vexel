@@ -19,7 +19,7 @@ impl Element {
         let el_id = id.to_string();
         el.code = Some(ElementCode {
             on_key: Some(Box::new(move |event: Event, app: &mut AppState| {
-                let Some(index) = app.elements.iter().position(|e| e.id == el_id) else { return false };
+                let Some(index) = app.find_id(&el_id) else { return false };
                 let (eaten, changed) = match event {
                     Event::Key(c)     => { app.elements[index].data.input_insert(c); (true, true) }
                     Event::Backspace  => { app.elements[index].data.input_backspace(); (true, true) }
