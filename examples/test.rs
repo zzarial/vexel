@@ -28,6 +28,9 @@ use vexel::{
     Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
 };
 
+#[path = "icon_pack/catalog.rs"]
+mod icon_catalog;
+
 // ───────────── хелперы для работы с состоянием ─────────────
 
 // индекс элемента по id. None = такого элемента нет
@@ -294,17 +297,29 @@ fn build_text_styles(app: &mut AppState) {
     }
 }
 
-fn build_controls(app: &mut AppState) {
+fn build_controls(app: &mut AppState, folder: &str) {
     app.cursor = 0;
     app.push_child(Element::container_rounded("box_controls", Style {
         x: 24,
         y: 13,
         width: Some(30),
-        height: Some(20), // 6 кнопок по 3 строки = 18 + рамка сверху и снизу
+        height: Some(20), // 6 кнопок по 3 строки + рамка
         position: Position::Absolute,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
+
+    // Модалка: создаётся при первом открытии, дальше только show/hide
+    let label = format!("{folder} open modal");
+    let mut open = Element::button("open_modal", label.trim_start(), button_style(1, 26));
+    open.code = Some(ElementCode {
+        on_click: Some(Box::new(|_, app: &mut AppState| {
+            open_modal(app);
+            true
+        })),
+        ..Default::default()
+    });
+    app.push_child(open);
 
     // 1. кнопка-счётчик: on_click меняет свой же label.
     // Cell нужен потому что Fn не даёт менять захваченные переменные
@@ -401,30 +416,10 @@ fn build_controls(app: &mut AppState) {
         ..Default::default()
     });
     app.push_sibling(arrows);
-
-    // 5. модалка: создаётся при первом открытии, дальше только show/hide
-    let mut open = Element::button("open_modal", "open modal", button_style(1, 26));
-    open.code = Some(ElementCode {
-        on_click: Some(Box::new(|_, app: &mut AppState| {
-            open_modal(app);
-            true
-        })),
-        ..Default::default()
-    });
-    app.push_sibling(open);
 }
 
-// содержимое модалки-пикера: 9 моделей
-const MODAL_ITEMS: [&str; 9] = [
-    "GLM-5.3 OpenCode Go",
-    "GLM-5.3-Flash OpenCode Go",
-    "Gemini Lite (Auto-Ladder 3.5 → 3.1 → 2.5)",
-    "Gemini Flash (Auto-Ladder 3.8 → 3.6)",
-    "Gemini 4 Hydrogen (Google AI Studio)",
-    "Premium (Claude Opus → Gemini 4 → Sonnet)",
-    "Gemini 4 Hydrogen Medium (Antigravity)",
-    "Gemini 3.5 Flash Lite (Google Pool)",
-    "Gemini 3.8 Flash (Antigravity)",
+const MODAL_ITEMS: [&str; 8] = [
+    "list 1", "list 2", "list 3", "list 4", "list 5", "list 6", "list 7", "list 8",
 ];
 
 fn open_modal(app: &mut AppState) {
@@ -456,7 +451,7 @@ fn open_modal(app: &mut AppState) {
 
     // строка поиска: полоса-фон на всю ширину. padding НЕ даём: при высоте 1
     // inset съедает всю внутреннюю высоту и draw_input молча выходит
-    let mut search = Element::input("modal_search", "search models", InputExpansion::Right, Style {
+    let mut search = Element::input("modal_search", "search items", InputExpansion::Right, Style {
         x: 1,
         width: Some(42),
         height: Some(1),
@@ -464,6 +459,11 @@ fn open_modal(app: &mut AppState) {
         ..Default::default()
     });
     if let Some(code) = search.code.as_mut() {
+        if let Some(on_key) = code.on_key.take() {
+            code.on_key = Some(Box::new(move |event, app| {
+                !matches!(event, Event::Up | Event::Down) && on_key(event, app)
+            }));
+        }
         // on_change: значение поиска изменилось -> пересобрать список фильтром.
         // имя регистр не важно: обе стороны в lowercase
         code.on_change = Some(Box::new(|app: &mut AppState, query: String| {
@@ -490,7 +490,7 @@ fn open_modal(app: &mut AppState) {
         x: 0,
         margin: 1,
         width: Some(44),
-        height: Some(9),
+        height: Some(MODAL_ITEMS.len() as u16),
         background: Some(Color::Rgb(Rgb { r: 30, g: 30, b: 45 })),
         ..Default::default()
     });
@@ -498,13 +498,13 @@ fn open_modal(app: &mut AppState) {
         // Enter в списке дёргает on_select — здесь: статус + закрыть модалку.
         // имя берём из самого списка: после фильтрации индексы съехали
         code.on_select = Some(Box::new(|app: &mut AppState, item| {
-            let name = find_id(app, "modal_list")
+            let Some(name) = find_id(app, "modal_list")
                 .and_then(|i| app.elements.get(i))
                 .and_then(|el| el.data.list_item(item))
-                .unwrap_or("?")
-                .to_string();
-            set_status(app, &format!("selected: {name}"));
+            else { return true };
+            let status = format!("selected: {name}");
             close_modal(app);
+            set_status(app, &status);
             true
         }));
     }
@@ -770,12 +770,9 @@ fn build_themes(app: &mut AppState) {
     app.push_sibling(theme_light);
 }
 
-// выделение текста: тяни мышью по контентному тексту — фон подсвечивается,
-// отпускание кнопки копирует в клипборд (OSC 52). У LabelData выделения нет:
-// потяни по серой строке — ничего не выделится и не скопируется
-fn build_select(app: &mut AppState) {
+fn build_scroll(app: &mut AppState) {
     app.cursor = 0;
-    app.push_child(Element::container_rounded("box_select", Style {
+    app.push_child(Element::container_rounded("box_scroll", Style {
         x: 86,
         y: 15,
         width: Some(34),
@@ -784,39 +781,7 @@ fn build_select(app: &mut AppState) {
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
-
-    app.cursor = find_id(app, "box_select").expect("box_select");
-    app.push_child(Element::label("select_hint", "служебный текст", Style {
-        x: 1,
-        width: Some(28),
-        height: Some(1),
-        color: Color::Named(NamedColor::BrightBlack),
-        ..Default::default()
-    }));
-
-    app.cursor = find_id(app, "box_select").expect("box_select");
-    app.push_child(Element::text("select_target", "первая строка                 вторая строка ", Style {
-        x: 1,
-        margin: 1,
-        width: Some(30),
-        height: Some(4), // строки текста с переносом + 2 на рамку
-        color: Color::Named(NamedColor::BrightWhite),
-        ..Default::default()
-    }));
-}
-
-fn build_scroll(app: &mut AppState) {
-    app.cursor = 0;
-    app.push_child(Element::container_rounded("box_scroll", Style {
-        x: 55,
-        y: 28,
-        width: Some(30),
-        height: Some(10),
-        position: Position::Absolute,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
-        ..Default::default()
-    }));
-    app.push_child(Element::label("scroll_title", "Сообщения · колесо мыши", Style {
+    app.push_child(Element::label("scroll_title", "Текст · колесо мыши", Style {
         x: 1,
         height: Some(1),
         color: Color::Named(NamedColor::BrightBlack),
@@ -826,17 +791,20 @@ fn build_scroll(app: &mut AppState) {
         height: Some(7),
         ..Default::default()
     }));
-    let content = app.cursor;
-    app.set_scrollable(content, true);
+    app.set_scrollable(app.cursor, true);
 
-    for line in 1..=20 {
-        app.cursor = content;
-        app.push_child(Element::text(
-            &format!("scroll_line_{line}"),
-            &format!("{line:02}: сообщение {line:02}"),
-            Style { x: 1, ..Default::default() },
-        ));
-    }
+    app.push_child(Element::text(
+        "scroll_text",
+        concat!(
+            "Утром мы вышли из посёлка и пошли вдоль реки. ",
+            "После ночного дождя тропа размокла, и на свежей глине виднелись следы косули. ",
+            "У старого моста мы остановились сверить карту. За мостом начинался крутой подъём, ",
+            "а дальше лес редел и становилось видно озеро. На берегу стояла пустая лодка, ",
+            "привязанная к низкой берёзе. Мы пообедали у воды и вернулись через сосновый лес. ",
+            "К вечеру ветер разогнал облака, и на мокрой дороге отражались фонари посёлка.",
+        ),
+        Style { x: 1, ..Default::default() },
+    ));
 }
 
 // debug-бокс: живой снимок AppState. подписи статичные, значения обновляются
@@ -1002,11 +970,11 @@ fn main() -> io::Result<()> {
     build_colors(&mut app);
     build_rgb(&mut app);
     build_text_styles(&mut app);
-    build_controls(&mut app);
+    let folder = icon_catalog::ICONS.resolve("folder").map_err(io::Error::other)?;
+    build_controls(&mut app, folder);
     build_inputs(&mut app);
     build_misc(&mut app);
     build_themes(&mut app);
-    build_select(&mut app);
     build_debug(&mut app);
     build_scroll(&mut app);
 
@@ -1019,7 +987,6 @@ fn main() -> io::Result<()> {
     set_box_focus(&mut app, "box_inputs",   Color::Named(NamedColor::BrightBlue));
     set_box_focus(&mut app, "box_misc",     Color::Named(NamedColor::BrightMagenta));
     set_box_focus(&mut app, "box_themes",   Color::Named(NamedColor::BrightYellow));
-    set_box_focus(&mut app, "box_select",   Color::Named(NamedColor::BrightGreen));
     set_box_focus(&mut app, "box_debug",    Color::Named(NamedColor::BrightCyan));
     set_box_focus(&mut app, "box_scroll",   Color::Named(NamedColor::BrightCyan));
 
