@@ -21,7 +21,7 @@ pub struct AppState {
     pub head: Option<(usize, u16)>,
     pub hover: Option<usize>,
     pub(crate) scroll_offsets: HashMap<usize, Cell<i64>>,
-    class_styles: HashMap<String, Style>,
+    pub class_styles: HashMap<String, Style>,
 }
 
 impl AppState {

@@ -117,13 +117,15 @@ fn build_colors(app: &mut AppState) {
     // cursor на контейнер -> push_child кладёт текст внутрь него.
     // дети стекаются сами: title, потом 16 цветов подряд (margin 0, плотный список)
     app.cursor = app.find_id("box_colors").expect("box_colors");
-    app.push_child(Element::text("colors_title", "NamedColor", Style {
+    let mut title = Element::text("colors_title", "NamedColor", Style {
         x: 1,
         width: Some(15),
         height: Some(1),
         color: Color::Named(NamedColor::BrightWhite),
         ..Default::default()
-    }));
+    });
+    title.class = "named_colors".into();
+    app.push_child(title);
 
     let colors = [
         ("color_black", "Black", NamedColor::Black),
@@ -145,13 +147,15 @@ fn build_colors(app: &mut AppState) {
     ];
     for (id, label, color) in colors {
         app.cursor = app.find_id("box_colors").expect("box_colors");
-        app.push_child(Element::text(id, label, Style {
+        let mut row = Element::text(id, label, Style {
             x: 1,
             width: Some(15),
             height: Some(1),
             color: Color::Named(color),
             ..Default::default()
-        }));
+        });
+        row.class = "named_colors".into();
+        app.push_child(row);
     }
 }
 
@@ -238,13 +242,15 @@ fn build_text_styles(app: &mut AppState) {
     ];
     for (id, label, text_style) in styles {
         app.cursor = app.find_id("box_styles").expect("box_styles");
-        app.push_child(Element::text(id, label, Style {
+        let mut row = Element::text(id, label, Style {
             x: 1,
             width: Some(20),
             height: Some(1),
             text_style,
             ..Default::default()
-        }));
+        });
+        row.class = "text_styles".into();
+        app.push_child(row);
     }
 }
 
