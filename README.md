@@ -16,11 +16,11 @@ cargo run --example test
 
 Техническая документация для разработчиков и агентов, а также описание архитектуры будут размещены в каталоге `Docs/`.
 
-- [Как работает Vexel](Docs/architecture.md)
-- [Работа со стилями](Docs/styles.md)
-- [Работа с событиями](Docs/events.md)
-- [Работа с иконками и шрифтами](Docs/icons.md)
-- [Модификация стилей и добавление своих элементов](Docs/custom-elements.md)
+- [Как работает Vexel](docs/architecture.md)
+- [Работа со стилями](docs/styles.md)
+- [Работа с событиями](docs/events.md)
+- [Работа с иконками и шрифтами](docs/icons.md)
+- [Модификация стилей и добавление своих элементов](docs/custom-elements.md)
 - [Инструкция для AI-агентов](Docs/agents.md)
 
 ## License
