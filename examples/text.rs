@@ -2,17 +2,10 @@
 // cargo run --example text
 
 use std::io;
-use std::time::Duration;
-use vexel::{AppState, Event, Element, Position, Style, Color, NamedColor, Rgb};
-use vexel::render::Renderer;
-use vexel::events::{poll_event, read_event, dispatch, tick};
-use crossterm::{cursor::Show, event::{EnableMouseCapture, DisableMouseCapture}, terminal::disable_raw_mode, ExecutableCommand};
+use vexel::{AppState, Element, Position, Style, Color, NamedColor, Rgb};
 
 fn main() -> io::Result<()> {
-    vexel::install_panic_hook();// паника не оставит сломанный терминал
     let mut app = AppState::new();
-    let mut renderer = Renderer::new();
-    let mut stdout = io::stdout();
 
     // ─── 1. Style.color: каждая строка другим цветом ───
     let colors = [
@@ -94,26 +87,5 @@ fn main() -> io::Result<()> {
         ..Default::default()
     }));
 
-    stdout.execute(EnableMouseCapture)?;
-    loop {
-        tick(&mut app);// покадровые таймеры (on_tick)
-        if poll_event(Duration::from_millis(16))
-            && let Some(ev) = read_event()
-        {
-            match ev {
-                Event::Escape => break,
-                _ => dispatch(ev, &mut app, &renderer),
-            }
-        }
-        // кадр только когда экран менялся (dirty) или был ресайз
-        if app.dirty || renderer.size_changed() {
-            renderer.render(&app)?;
-            app.dirty = false;
-        }
-    }
-
-    disable_raw_mode()?;
-    stdout.execute(Show)?;
-    stdout.execute(DisableMouseCapture)?;
-    Ok(())
+    app.run()
 }

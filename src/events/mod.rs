@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{ops::ControlFlow, time::Duration};
 use crossterm::event::{self, Event as CTEvent, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind, MouseButton};
 
 use crate::app::AppState;
@@ -49,7 +49,11 @@ pub fn poll_event(timeout: Duration) -> bool {
 
 //переводит crossterm event
 pub fn read_event() -> Option<Event> {
-    match event::read().ok()? {
+    read_terminal_event().ok().flatten()
+}
+
+pub(crate) fn read_terminal_event() -> std::io::Result<Option<Event>> {
+    Ok(match event::read()? {
         // --- клавиатура ---
         CTEvent::Key(key) if key.kind == KeyEventKind::Press => match key.code {
             KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Some(Event::Copy),
@@ -84,27 +88,38 @@ pub fn read_event() -> Option<Event> {
         // --- вставка ---
         CTEvent::Paste(text) => Some(Event::Paste(text)),
         _ => None, // Focus/Resize затычка
-    }
+    })
 }
 
 //диспетчер: берёт событие и решает, какому элементу его отдать
 pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
+    dispatch_event(event, app, r);
+}
+
+pub(crate) fn dispatch_run_event(event: Event, app: &mut AppState, r: &Renderer) -> ControlFlow<()> {
+    let escape = matches!(event, Event::Escape);
+    let handled = dispatch_event(event, app, r);
+    if !escape || handled {
+        return ControlFlow::Continue(());
+    }
+    if app.overlay.is_none() {
+        return ControlFlow::Break(());
+    }
+    close_overlay(app);
+    ControlFlow::Continue(())
+}
+
+fn dispatch_event(event: Event, app: &mut AppState, r: &Renderer) -> bool {
     if !matches!(event, Event::Scroll { .. }) {
         app.dirty = true;
     }
-    // Esc снимает выделение
-    if let Event::Escape = event {
-        app.anchor = None;
-        app.head = None;
-    }
     match event {
         Event::Delete | Event::Backspace => {
-            if selection::delete_selection(app) { return; }
-            keyboard::cascade(app, event);
+            return selection::delete_selection(app) || keyboard::cascade(app, event);
         }
         Event::Key(_) | Event::Left | Event::Right
         | Event::Enter | Event::Tab | Event::Escape | Event::Up | Event::Down
-        | Event::Home | Event::End | Event::Paste(_) => keyboard::cascade(app, event),
+        | Event::Home | Event::End | Event::Paste(_) => return keyboard::cascade(app, event),
         Event::Click { x, y } => mouse::do_click(app, r, x, y, Event::Click { x, y }),
         Event::MouseDown { x, y } => mouse::mouse_down(app, r, x, y),
         Event::MouseDrag { x, y } => mouse::mouse_drag(app, r, x, y),
@@ -114,4 +129,5 @@ pub fn dispatch(event: Event, app: &mut AppState, r: &Renderer) {
         Event::MouseMove { x, y } => mouse::hover(app, r, x, y),
         Event::Scroll { x, y, delta } => scroll::scroll(app, r, x, y, delta),
     }
+    false
 }

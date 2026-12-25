@@ -5,6 +5,7 @@ use crate::style::{Color, NamedColor, Theme};
 
 use crossterm::{
     cursor::{MoveTo, Hide, Show},
+    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
     style::{Color as CTColor, Print, SetForegroundColor, SetBackgroundColor, SetAttribute, Attribute},
     terminal::{self, Clear, ClearType, enable_raw_mode, disable_raw_mode},
     ExecutableCommand, QueueableCommand,
@@ -25,7 +26,7 @@ pub struct Renderer {
     back: Buffer,
     front: Buffer,
     layout: Layout,
-    initialized: bool,
+    terminal: Option<TerminalSession>,
     last_theme: Option<Theme>, // тема прошлого кадра: смена ЛЮБОГО поля темы
                                // (фон, палитра, selection) меняет маппинг
                                // Named-цветов, а diff сравнивает значения
@@ -38,18 +39,19 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), initialized: false, last_theme: None }
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), terminal: None, last_theme: None }
+    }
+
+    pub(crate) fn with_terminal_input() -> io::Result<Self> {
+        Ok(Self { terminal: Some(TerminalSession::start(true)?), ..Self::new() })
     }
 
     pub fn render(&mut self, app: &AppState) -> io::Result<()> {
-        let mut stdout = io::stdout();
-
-        if !self.initialized {
-            enable_raw_mode()?;
-            stdout.execute(Hide)?;
-            self.initialized = true;
+        if self.terminal.is_none() {
+            self.terminal = Some(TerminalSession::start(false)?);
         }
 
+        let mut stdout = io::stdout();
         let (trm_w, trm_h) = terminal::size()?;
         let theme = &app.theme;
         //ресайз терминала. буферы несовместимы, полный сброс
@@ -160,17 +162,44 @@ impl Renderer {
     }
 }
 
-// терминал возвращается в нормальное состояние даже при панике
-impl Drop for Renderer {
-    fn drop(&mut self) {
-        if !self.initialized { return; }
+struct TerminalSession {
+    raw_mode_enabled_here: bool,
+    input_modes: bool,
+}
+
+impl TerminalSession {
+    fn start(input_modes: bool) -> io::Result<Self> {
+        let raw_mode_enabled_here = !terminal::is_raw_mode_enabled()?;
+        if raw_mode_enabled_here {
+            enable_raw_mode()?;
+        }
+
+        // Set up cleanup before writing anything to the terminal.
+        let session = Self { raw_mode_enabled_here, input_modes };
         let mut stdout = io::stdout();
-        let _ = disable_raw_mode();
+        stdout.execute(Hide)?;
+        if input_modes {
+            stdout.execute(EnableMouseCapture)?;
+            stdout.execute(EnableBracketedPaste)?;
+        }
+        Ok(session)
+    }
+}
+
+impl Drop for TerminalSession {
+    fn drop(&mut self) {
+        let mut stdout = io::stdout();
+        if self.input_modes {
+            let _ = stdout.execute(DisableBracketedPaste);
+            let _ = stdout.execute(DisableMouseCapture);
+        }
+        let _ = stdout.execute(SetAttribute(Attribute::Reset));
         let _ = stdout.execute(Show);
-        // вернуть терминалу его собственный фон (мы красили его через OSC 11)
-        use std::io::Write;
         let _ = stdout.write_all(b"\x1b]111\x1b\\");
         let _ = stdout.flush();
+        if self.raw_mode_enabled_here {
+            let _ = disable_raw_mode();
+        }
     }
 }
 

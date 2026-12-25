@@ -50,16 +50,16 @@ fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
     if el.focus_mode == FocusMode::Chain { out.push(index); }
 }
 
-pub(crate) fn cascade(app: &mut AppState, event: Event) {
+pub(crate) fn cascade(app: &mut AppState, event: Event) -> bool {
     app.anchor = None;
     app.head = None;
     // 1. root
     // 2. дети general
     // 3. focused
     // 4. все focus_mode=Chain
-    if call_on_key(app, 0, event.clone()) { return; }
-    if chain_general(app, event.clone()) { return; }
+    if call_on_key(app, 0, event.clone()) { return true; }
+    if chain_general(app, event.clone()) { return true; }
     if app.focused != 0 && !app.is_inside(app.focused, app.general_focused)
-        && call_on_key(app, app.focused, event.clone()) { return; }
-    chain_tail(app, event);
+        && call_on_key(app, app.focused, event.clone()) { return true; }
+    chain_tail(app, event)
 }

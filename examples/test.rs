@@ -12,17 +12,8 @@
 
 use std::cell::{Cell, RefCell};
 use std::io;
-use std::time::Duration;
 
-use crossterm::{
-    cursor::Show,
-    event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
-    terminal::disable_raw_mode,
-    ExecutableCommand,
-};
-
-use vexel::events::{close_overlay, dispatch, poll_event, read_event, tick};
-use vexel::render::Renderer;
+use vexel::events::close_overlay;
 use vexel::{
     clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
     Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
@@ -522,16 +513,6 @@ fn close_modal(app: &mut AppState) {
     set_status(app, "modal: closed");
 }
 
-// Esc: модалка открыта -> закрыть и остаться. false = закрывать нечего, main выходит
-fn close_modal_if_open(app: &mut AppState) -> bool {
-    let Some(index) = app.find_id("modal") else { return false };
-    if !app.elements[index].style.visible {
-        return false;
-    }
-    close_modal(app);
-    true
-}
-
 fn build_inputs(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::container_rounded("box_inputs", Style {
@@ -927,10 +908,18 @@ fn update_debug(app: &mut AppState, summary: &str) {
 // ───────────── main ─────────────
 
 fn main() -> io::Result<()> {
-    vexel::install_panic_hook();// паника не оставит сломанный терминал
     let mut app = AppState::new();
-    let mut renderer = Renderer::new();
-    let mut stdout = io::stdout();
+    app.elements[0].code = Some(ElementCode {
+        on_key: Some(Box::new(|event, app| {
+            if event == Event::Escape && app.overlay.is_some() {
+                close_modal(app);
+                true
+            } else {
+                false
+            }
+        })),
+        ..Default::default()
+    });
 
     build_title(&mut app);
     build_status(&mut app);
@@ -960,40 +949,5 @@ fn main() -> io::Result<()> {
     // фокус на инпуте: без фокуса символы уходят в root и никуда не печатаются
     app.focused = app.find_id("input_down").unwrap_or(0);
 
-    // события → диспетчер → кадр (только когда экран менялся)
-    stdout.execute(EnableMouseCapture)?;
-    stdout.execute(EnableBracketedPaste)?; // вставка: терминал шлёт CTEvent::Paste
-    loop {
-        tick(&mut app);// таймеры: on_tick сам поднимает app.dirty, если меняет экран
-        if poll_event(Duration::from_millis(16))
-            && let Some(ev) = read_event()
-        {
-            match ev {
-                Event::Escape => {
-                    // dispatch чистит выделение на Esc — main перехватывает
-                    // Esc раньше, повторяем его ветку здесь
-                    app.anchor = None;
-                    app.head = None;
-                    // Esc сначала закрывает модалку, второй Esc выходит
-                    if close_modal_if_open(&mut app) {
-                        continue;
-                    }
-                    break;
-                }
-                _ => dispatch(ev, &mut app, &renderer),
-            }
-        }
-        // ресайз тоже должен перерисовать кадр, даже если событий не было
-        if app.dirty || renderer.size_changed() {
-            renderer.render(&app)?;
-            app.dirty = false;
-        }
-    }
-
-    // вернуть терминал в норму
-    disable_raw_mode()?;
-    stdout.execute(Show)?;
-    stdout.execute(DisableMouseCapture)?;
-    stdout.execute(DisableBracketedPaste)?;
-    Ok(())
+    app.run()
 }

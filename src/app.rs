@@ -5,6 +5,8 @@ use std::{cell::Cell, collections::HashMap};
 use crate::element::{Element, ElementData, FocusMode};
 use crate::style::{Style, Theme};
 
+mod runtime;
+
 pub struct AppState {
     pub elements: Vec<Element>,
     pub cursor: usize,
