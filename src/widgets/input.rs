@@ -90,8 +90,10 @@ impl ElementData {
     }
 
     pub fn input_caret_up(&mut self, line_len: usize) -> bool {
-        let ElementData::InputData { caret, .. } = self else { return false };
+        let ElementData::InputData { caret, value, .. } = self else { return false };
         if line_len == 0 { return false }
+        let len = value.chars().count();
+        if len < line_len { *caret = 0; }
         if  *caret < line_len { return true }
         *caret -= line_len;
         true
