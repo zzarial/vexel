@@ -2,28 +2,39 @@ use crate::app::AppState;
 use crate::element::{ElementData, FocusMode};
 use crate::render::Renderer;
 use super::Event;
-use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_unfocus};
+use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_select, call_on_unfocus};
 use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, same_selection_group, selection_text};
 
 pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_event: Event) {
-if let Some(target) = r.hit_test(x, y) {
-if matches!(app.elements.get(target).map(|e| &e.data), Some(ElementData::BoxData { .. })) {
-    app.set_general(target);
-    return;
-}
-let mode = app.elements.get(target).map_or(FocusMode::None, |el| el.focus_mode);
-if mode == FocusMode::None { return; } 
-if mode == FocusMode::Click && app.focused != target {
-    let old = app.focused;
-    call_on_unfocus(app, old);
-    bubble_unfocus(app, old);
+    let Some(target) = r.hit_test(x, y) else { return };
+    let element = &app.elements[target];
+    if matches!(&element.data, ElementData::BoxData { .. }) {
+        app.set_general(target);
+        return;
+    }
+    let mode = element.focus_mode;
+    if mode == FocusMode::None && !matches!(&element.data, ElementData::ListData { .. }) {
+        return;
+    }
+    if mode == FocusMode::Click && app.focused != target {
+        let old = app.focused;
+        call_on_unfocus(app, old);
+        bubble_unfocus(app, old);
 
-    call_on_focus(app, target);
-    bubble_focus(app, target);
-    app.focused = target;
-}
-call_on_click(app, target, cb_event);
-}
+        call_on_focus(app, target);
+        bubble_focus(app, target);
+        app.focused = target;
+    }
+    if let ElementData::ListData { items, selected } = &mut app.elements[target].data
+        && let Some(row) = r.geometry_of(target).and_then(|area| usize::try_from(i64::from(y) - area.y).ok())
+        && row < items.len()
+    {
+        *selected = row;
+        if call_on_select(app, target, row) { return; }
+    }
+    if mode != FocusMode::None {
+        call_on_click(app, target, cb_event);
+    }
 }
 
 pub(crate) fn mouse_down(app: &mut AppState, r: &Renderer, x: u16, y: u16) {

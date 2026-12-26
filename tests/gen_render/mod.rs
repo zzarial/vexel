@@ -51,6 +51,39 @@ fn overlay_border_uses_outer_edges_and_overlay_background() {
     assert_eq!(renderer.front.cells[0].ch, '┌');
 }
 
+#[test]
+fn clicking_a_scrolled_list_selects_the_visible_item_once() {
+    use std::{cell::RefCell, rc::Rc};
+
+    let mut app = AppState::new();
+    app.push_child(Element::container("viewport", Style {
+        height: Some(3), ..Default::default()
+    }));
+    app.set_scrollable(app.cursor, true);
+    let selections = Rc::new(RefCell::new(Vec::new()));
+    let recorded = Rc::clone(&selections);
+    let mut list = Element::list("list", &["one", "two", "three"], Style {
+        height: Some(4), ..Default::default()
+    });
+    list.code.as_mut().unwrap().on_select = Some(Box::new(move |_, row| {
+        recorded.borrow_mut().push(row);
+        true
+    }));
+    app.push_child(list);
+
+    let mut renderer = Renderer::new();
+    renderer.front = Buffer::new(12, 5);
+    renderer.draw_frame(&app, 12, 5);
+    dispatch(Event::Scroll { x: 0, y: 0, delta: 1 }, &mut app, &renderer);
+    renderer.draw_frame(&app, 12, 5);
+    dispatch(Event::MouseDown { x: 0, y: 0 }, &mut app, &renderer);
+    dispatch(Event::MouseUp { x: 0, y: 0 }, &mut app, &renderer);
+    dispatch(Event::MouseUp { x: 0, y: 2 }, &mut app, &renderer);
+    assert_eq!(*selections.borrow(), [1]);
+    renderer.draw_frame(&app, 12, 5);
+    assert!(screen_rows(&renderer, 12)[0].contains("▪ two"));
+}
+
 fn draw_program(stream: &str, width: u16, height: u16) -> Vec<String> {
     let app = program_app(stream);
     let mut renderer = Renderer::new();

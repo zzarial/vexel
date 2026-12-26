@@ -36,6 +36,17 @@ pub(crate) fn call_on_click(app: &mut AppState, target: usize, event: Event) {
     }
 }
 
+pub(crate) fn call_on_select(app: &mut AppState, target: usize, selected: usize) -> bool {
+    let Some(cb) = app.elements.get_mut(target)
+        .and_then(|e| e.code.as_mut())
+        .and_then(|code| code.on_select.take()) else { return false };
+    let handled = cb(app, selected);
+    if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
+        code.on_select = Some(cb);
+    }
+    handled
+}
+
 pub(crate) fn call_on_focus(app: &mut AppState, target: usize) {
     let Some(cb) = take_focus(app, target) else { return };
     cb(app, target);

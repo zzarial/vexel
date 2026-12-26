@@ -475,7 +475,7 @@ fn open_modal(app: &mut AppState) {
     // футер с хинтами: фон = фон панели, иначе ячейки текста зальются
     // цветом темы и полоса будет чужой на тёмной модалке
     app.cursor = app.find_id("modal").expect("modal");
-    app.push_child(Element::text("modal_footer", "esc: закрыть    enter: выбрать", Style {
+    app.push_child(Element::text("modal_footer", "esc: закрыть    клик / enter: выбрать", Style {
         x: 1,
         margin: 1,
         width: Some(42),

@@ -1,6 +1,6 @@
 use crate::app::AppState;
 use crate::element::{Element, ElementCode, ElementData, FocusMode};
-use crate::events::Event;
+use crate::events::{Event, call_on_select};
 use crate::style::Style;
 
 impl Element {
@@ -22,14 +22,7 @@ impl Element {
                             ElementData::ListData { selected, .. } => *selected,
                             _ => 0,
                         };
-                        let Some(cb) = app.elements.get_mut(index)
-                            .and_then(|e| e.code.as_mut())
-                            .and_then(|c| c.on_select.take()) else { return false };
-                        let eaten = cb(app, sel);
-                        if let Some(c) = app.elements.get_mut(index).and_then(|e| e.code.as_mut()) {
-                            c.on_select = Some(cb);
-                        }
-                        eaten
+                        call_on_select(app, index, sel)
                     }
                     _ => false, 
                 }
