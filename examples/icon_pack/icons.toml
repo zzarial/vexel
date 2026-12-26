@@ -1,4 +1,5 @@
 [pack]
+generator = "demo-boxes"
 id = "vexel-demo"
 family = "Vexel Demo Icons"
 
@@ -9,3 +10,27 @@ svg = "folder.svg"
 [icons.settings]
 codepoint = "U+E101"
 svg = "settings.svg"
+
+[icons.box_top]
+codepoint = "U+E112"
+
+[icons.box_right]
+codepoint = "U+E113"
+
+[icons.box_bottom]
+codepoint = "U+E114"
+
+[icons.box_left]
+codepoint = "U+E115"
+
+[icons.box_tl]
+codepoint = "U+E116"
+
+[icons.box_tr]
+codepoint = "U+E117"
+
+[icons.box_bl]
+codepoint = "U+E118"
+
+[icons.box_br]
+codepoint = "U+E119"

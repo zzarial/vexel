@@ -4,6 +4,14 @@ use vexel::icons::{Icon, IconPack};
 pub const ICONS: IconPack = IconPack::new(
     "vexel-demo",
     &[
+        Icon::new("box_bl", "\u{e118}"),
+        Icon::new("box_bottom", "\u{e114}"),
+        Icon::new("box_br", "\u{e119}"),
+        Icon::new("box_left", "\u{e115}"),
+        Icon::new("box_right", "\u{e113}"),
+        Icon::new("box_tl", "\u{e116}"),
+        Icon::new("box_top", "\u{e112}"),
+        Icon::new("box_tr", "\u{e117}"),
         Icon::new("folder", "\u{e100}"),
         Icon::new("settings", "\u{e101}"),
     ],

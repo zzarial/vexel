@@ -2,13 +2,15 @@
 
 Каждая иконка получает имя и отдельный код Unicode в приватном диапазоне. Положите SVG рядом с `icons.toml`. В секции `[pack]` задайте идентификатор и имя семейства шрифта, а для каждой иконки укажите код и путь к SVG. [Пример манифеста](../examples/icon_pack/icons.toml).
 
-Соберите набор из корня репозитория. Для сборки из SVG нужны Python 3.11+, FontForge и Fontconfig.
+Соберите набор из корня репозитория. Обычные SVG-наборы используют FontForge. Набор демо с рамками модалок использует FontTools. Для обоих способов нужны Python 3.11+ и Fontconfig.
 
 ```sh
-python3 tools/vexel_icons.py build examples/icon_pack/icons.toml --out target/demo-icons
+uv run --with fonttools python tools/vexel_icons.py build examples/icon_pack/icons.toml --out target/demo-icons
 ```
 
 В каталоге результата появятся `font.ttf`, описание набора `pack.json` и модуль Rust `catalog.rs`. Скопируйте модуль в `src/catalog.rs` своего приложения. Для получения символа по имени используйте каталог.
+
+Глифы рамки модалки U+E112–U+E119 рассчитаны на JetBrains Mono и клетку 10×22 пикселя. При других метриках толщина и стыки могут отличаться. При недоступном наборе рендерер использует обычные Unicode-глифы.
 
 ```rust
 mod catalog;

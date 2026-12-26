@@ -72,6 +72,10 @@ fn foot_has_glyph(family: &str, glyph: &str) -> bool {
     if !matches!(std::env::var("TERM").as_deref(), Ok("foot" | "foot-extra")) {
         return false;
     }
+    font_has_glyph(family, glyph)
+}
+
+pub(crate) fn font_has_glyph(family: &str, glyph: &str) -> bool {
     let mut chars = glyph.chars();
     let (Some(ch), None) = (chars.next(), chars.next()) else {
         return false;

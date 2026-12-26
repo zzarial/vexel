@@ -23,7 +23,7 @@ mod scroll_tests;
 pub use buffer::{diff, Buffer, Cell};
 
 use buffer::changed_cells;
-use draw::draw_element;
+use draw::{draw_element, modal_font_available};
 
 // владеет бек буфером между кадрами
 pub struct Renderer {
@@ -31,6 +31,7 @@ pub struct Renderer {
     front: Buffer,
     layout: Layout,
     terminal: Option<TerminalSession>,
+    modal_font: bool,
     last_theme: Option<Theme>, // тема прошлого кадра: смена ЛЮБОГО поля темы
                                // (фон, палитра, selection) меняет маппинг
                                // Named-цветов, а diff сравнивает значения
@@ -43,16 +44,17 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), terminal: None, last_theme: None }
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), terminal: None, modal_font: false, last_theme: None }
     }
 
     pub(crate) fn with_terminal_input() -> io::Result<Self> {
-        Ok(Self { terminal: Some(TerminalSession::start(true)?), ..Self::new() })
+        Ok(Self { terminal: Some(TerminalSession::start(true)?), modal_font: modal_font_available(), ..Self::new() })
     }
 
     pub fn render(&mut self, app: &AppState) -> io::Result<()> {
         if self.terminal.is_none() {
             self.terminal = Some(TerminalSession::start(false)?);
+            self.modal_font = modal_font_available();
         }
 
         let mut stdout = io::stdout();
@@ -169,7 +171,7 @@ impl Renderer {
             offset.set(offset.get().clamp(0, self.max_scroll(index)));
         }
         for &index in &self.layout.paint_order {
-            draw_element(&mut self.front, self.layout.placements[index], app, &app.elements[index]);
+            draw_element(&mut self.front, self.layout.placements[index], app, &app.elements[index], self.modal_font);
         }
     }
 

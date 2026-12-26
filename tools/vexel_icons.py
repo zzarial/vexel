@@ -141,7 +141,12 @@ def build_pack(manifest, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".vexel-icons-", dir=output.parent) as staging:
         stage = Path(staging)
-        if "font" in pack:
+        if pack.get("generator") == "demo-boxes":
+            from demo_boxes import build_demo_font
+
+            font = stage / "font.ttf"
+            build_demo_font(pack["family"], icons, manifest.parent, font)
+        elif "font" in pack:
             font_source = pack["font"]
             if not isinstance(font_source, str) or Path(font_source).suffix.lower() not in {".ttf", ".otf"}:
                 raise ValueError("pack.font must point to a .ttf or .otf file")

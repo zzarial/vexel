@@ -4,10 +4,22 @@ use crate::layout::{content_inset, Geometry, Placement, Rect};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
 
+pub(super) fn modal_font_available() -> bool {
+    use crate::icons::{Icon, IconPack, font_has_glyph};
+
+    const FAMILY: &str = "Vexel Demo Icons";
+    const LAST: &str = "\u{e119}";
+    const PACK: IconPack = IconPack::new("vexel-demo", &[Icon::new("box_br", LAST)])
+        .with_font_family(FAMILY);
+    PACK.resolve("box_br") == Ok(LAST) && font_has_glyph(FAMILY, LAST)
+}
+
 struct Surface<'a> {
     buffer: &'a mut Buffer,
     area: Geometry,
     visible: Geometry,
+    modal: bool,
+    modal_font: bool,
 }
 
 impl Surface<'_> {
@@ -30,8 +42,12 @@ impl Surface<'_> {
     }
 }
 
-pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppState, el: &Element) {
-    let mut surface = Surface { buffer, area: placement.area, visible: placement.visible };
+pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppState, el: &Element, modal_font: bool) {
+    let mut surface = Surface {
+        buffer, area: placement.area, visible: placement.visible,
+        modal_font,
+        modal: app.overlay == Some(el.index) && matches!(&el.data, ElementData::BoxData { .. }),
+    };
     let buf = &mut surface;
     let r = Rect { x: 0, y: 0, w: placement.area.w, h: placement.area.h, index: el.index };
     match &el.data {
@@ -249,8 +265,7 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
 fn draw_box_sized(buf: &mut Surface<'_>, el: &Element, x: u16, y: u16, width: u16, height: u16, theme: &Theme) {
     if width == 0 || height == 0 { return; }
 
-    // заливка фоном всей площади
-    if let Some(bg) = el.style.background {
+    if let Some(bg) = el.style.background.or(buf.modal.then_some(theme.background)) {
         for row in buf.visible_rows(y, height) {
             for col in 0..width {
                 buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg: el.style.color, bg: Some(bg), ..Default::default() });
@@ -280,27 +295,26 @@ fn draw_box_sized(buf: &mut Surface<'_>, el: &Element, x: u16, y: u16, width: u1
         return;
     }
 
-    for i in 0..width {
-        buf.set(x.saturating_add(i), y, Cell { ch: '─', ..border_cell });
-        buf.set(x.saturating_add(i), bottom, Cell { ch: '─', ..border_cell });
+    let rounded = matches!(&el.data, ElementData::BoxData { is_rounded: true });
+    let [top, right_side, bottom_side, left, tl, tr, bl, br] = if buf.modal && buf.modal_font {
+        ['\u{e112}', '\u{e113}', '\u{e114}', '\u{e115}',
+         '\u{e116}', '\u{e117}', '\u{e118}', '\u{e119}']
+    } else if buf.modal {
+        ['▔', '▕', '▁', '▏', '\u{1fb7d}', '\u{1fb7e}', '\u{1fb7c}', '\u{1fb7f}']
+    } else if rounded {
+        ['─', '│', '─', '│', '╭', '╮', '╰', '╯']
+    } else {
+        ['─', '│', '─', '│', '┌', '┐', '└', '┘']
+    };
+    for i in 1..width - 1 {
+        buf.set(x.saturating_add(i), y, Cell { ch: top, ..border_cell });
+        buf.set(x.saturating_add(i), bottom, Cell { ch: bottom_side, ..border_cell });
     }
     for row in buf.visible_rows(y, height - 1).filter(|&row| row > 0) {
-        buf.set(x, y.saturating_add(row), Cell { ch: '│', ..border_cell });
-        buf.set(right, y.saturating_add(row), Cell { ch: '│', ..border_cell });
-    } 
-    // углы: BoxData может попросить скругление. Кнопки и текст с рамкой —
-    // не BoxData, поэтому matches!, а не let-else: ранний return убил бы
-    // им углы совсем
-    let rounded = matches!(&el.data, ElementData::BoxData { is_rounded: true });
-    if rounded {
-        buf.set(x, y, Cell { ch: '╭', ..border_cell });
-        buf.set(right, y, Cell { ch: '╮', ..border_cell });
-        buf.set(x, bottom, Cell { ch: '╰', ..border_cell });
-        buf.set(right, bottom, Cell { ch: '╯', ..border_cell });
-    } else {
-        buf.set(x, y, Cell { ch: '┌', ..border_cell });
-        buf.set(right, y, Cell { ch: '┐', ..border_cell });
-        buf.set(x, bottom, Cell { ch: '└', ..border_cell });
-        buf.set(right, bottom, Cell { ch: '┘', ..border_cell });
+        buf.set(x, y.saturating_add(row), Cell { ch: left, ..border_cell });
+        buf.set(right, y.saturating_add(row), Cell { ch: right_side, ..border_cell });
+    }
+    for (x, y, ch) in [(x, y, tl), (right, y, tr), (x, bottom, bl), (right, bottom, br)] {
+        buf.set(x, y, Cell { ch, ..border_cell });
     }
 }
