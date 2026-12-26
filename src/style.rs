@@ -112,6 +112,8 @@ impl Color {
 #[derive(Clone, Copy, PartialEq)]
 pub enum Position {
     Relative,
+    /// Координаты от внутреннего угла родителя. Наследует прокрутку.
+    Local,
     Absolute,
 }
 

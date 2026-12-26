@@ -36,8 +36,18 @@ impl Element {
     pub fn label(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::LabelData(text.to_string()), style)
     }
+    pub fn pair(id: &str, label: &str, value: &str, style: Style) -> Self {
+        Self::new(id, ElementData::PairData {
+            label: label.to_owned(),
+            value: value.to_owned(),
+        }, style)
+    }
     pub fn container(id: &str, style: Style) -> Self {
         Self::new(id, ElementData::BoxData { is_rounded: false }, style)
+    }
+    /// Автоматически переносит детей на следующую строку, когда колонкам тесно.
+    pub fn grid(id: &str, max_columns: u16, min_column_width: u16, style: Style) -> Self {
+        Self::new(id, ElementData::GridData { max_columns, min_column_width }, style)
     }
     // большой контейнер со скруглёнными углами ╭╮╰╯
     pub fn container_rounded(id: &str, style: Style) -> Self {
@@ -69,8 +79,10 @@ pub fn clone_element(el: &Element) -> Element {
 #[derive(Clone)]
 pub enum ElementData {
     BoxData { is_rounded: bool },
+    GridData { max_columns: u16, min_column_width: u16 },
     TextData(String),
     LabelData(String),
+    PairData { label: String, value: String },
     ButtonData { label: String },
     InputData {
         placeholder: String,

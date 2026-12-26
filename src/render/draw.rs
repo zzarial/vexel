@@ -36,8 +36,11 @@ pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppS
     let r = Rect { x: 0, y: 0, w: placement.area.w, h: placement.area.h, index: el.index };
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
+        ElementData::PairData { label, value } => draw_pair(buf, el, r, &app.theme, label, value),
         ElementData::TextData(_) => draw_text(buf, app, el, r),
-        ElementData::BoxData { .. } => draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme),
+        ElementData::BoxData { .. } | ElementData::GridData { .. } => {
+            draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme)
+        }
         ElementData::ButtonData { .. } => draw_button(buf, el, r, &app.theme),
         ElementData::InputData { .. } => draw_input(buf, app, el, r),
         ElementData::ListData { .. } => draw_list(buf, el, r, &app.theme),
@@ -98,6 +101,36 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, th
 
 fn bg_fallback(bg: Option<Color>, theme: &Theme) -> Color {
     bg.unwrap_or(theme.background)
+}
+
+fn draw_pair(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme, label: &str, value: &str) {
+    draw_box_sized(buf, el, r.x, r.y, r.w, r.h, theme);
+    let inset = content_inset(el);
+    let padding = inset.saturating_mul(2);
+    let width = usize::from(r.w.saturating_sub(padding));
+    if width == 0 || r.h <= padding {
+        return;
+    }
+
+    let right_width = value.chars().count().min(width);
+    let right_start = width - right_width;
+    let left_width = if right_width == 0 { width } else { right_start.saturating_sub(1) };
+    let cell = Cell {
+        fg: el.style.color,
+        bg: Some(bg_fallback(el.style.background, theme)),
+        bold: el.style.text_style.bold(),
+        italic: el.style.text_style.italic(),
+        underline: el.style.text_style.underline(),
+        ..Default::default()
+    };
+    let y = r.y + inset;
+    let x = r.x + inset;
+    for (col, ch) in label.chars().take(left_width).enumerate() {
+        buf.set(x + col as u16, y, Cell { ch, ..cell });
+    }
+    for (col, ch) in value.chars().take(right_width).enumerate() {
+        buf.set(x + (right_start + col) as u16, y, Cell { ch, ..cell });
+    }
 }
 
 // список: элемент = строка. полоса выделения — на ВСЮ ширину (от x элемента

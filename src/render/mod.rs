@@ -14,11 +14,15 @@ use crossterm::{
 mod buffer;
 mod draw;
 #[cfg(test)]
+#[path = "../../tests/gen_render/mod.rs"]
+mod gen_tests;
+#[cfg(test)]
 #[path = "../../tests/scroll/mod.rs"]
 mod scroll_tests;
 
 pub use buffer::{diff, Buffer, Cell};
 
+use buffer::changed_cells;
 use draw::draw_element;
 
 // владеет бек буфером между кадрами
@@ -92,8 +96,27 @@ impl Renderer {
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
         let mut last_fg: Option<Color> = None;
         let mut last_bg: Option<Option<Color>> = None;
-        for (x, y, cell) in diff(&self.back, &self.front) {
-            stdout.queue(MoveTo(x, y))?;
+        let default_attrs = (false, false, false);
+        let mut last_attrs = default_attrs;
+        let mut next_cursor = None;
+        for (x, y, cell) in changed_cells(&self.back, &self.front) {
+            if next_cursor != Some((x, y)) {
+                stdout.queue(MoveTo(x, y))?;
+            }
+            // Продвижение на одну колонку гарантировано для печатного ASCII.
+            next_cursor = matches!(cell.ch, ' '..='~').then_some((x.saturating_add(1), y));
+            let attrs = (cell.bold, cell.italic, cell.underline);
+            if last_attrs != attrs {
+                if last_attrs != default_attrs {
+                    stdout.queue(SetAttribute(Attribute::Reset))?;
+                    last_fg = None;
+                    last_bg = None;
+                }
+                if cell.bold { stdout.queue(SetAttribute(Attribute::Bold))?; }
+                if cell.italic { stdout.queue(SetAttribute(Attribute::Italic))?; }
+                if cell.underline { stdout.queue(SetAttribute(Attribute::Underlined))?; }
+                last_attrs = attrs;
+            }
             if last_fg != Some(cell.fg) {
                 stdout.queue(SetForegroundColor(to_ct(cell.fg, theme)))?;
                 last_fg = Some(cell.fg);
@@ -106,16 +129,10 @@ impl Renderer {
                 }
                 last_bg = Some(cell.bg);
             }
-            // атрибуты: включаем → печатаем → сбрасываем (иначе залипнут на следующие ячейки)
-            if cell.bold { stdout.queue(SetAttribute(Attribute::Bold))?; }
-            if cell.italic { stdout.queue(SetAttribute(Attribute::Italic))?; }
-            if cell.underline { stdout.queue(SetAttribute(Attribute::Underlined))?; }
             stdout.queue(Print(cell.ch))?;
-            if cell.bold || cell.italic || cell.underline {
-                stdout.queue(SetAttribute(Attribute::Reset))?;
-                last_fg = None;// Reset сбросил и цвета
-                last_bg = None;
-            }
+        }
+        if last_attrs != default_attrs {
+            stdout.queue(SetAttribute(Attribute::Reset))?;
         }
         stdout.flush()?;
 

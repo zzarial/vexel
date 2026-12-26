@@ -40,16 +40,12 @@ impl Buffer {
 
 // разница между кадрами: только изменившиеся ячейки
 pub fn diff(old: &Buffer, new: &Buffer) -> Vec<(u16, u16, Cell)> {
-    let mut out = Vec::new();
-    if new.width == 0 { return out; } // деление на ширину ниже
-    // буферы разного размера бывают только сразу после ресайза, render их сбрасывает
-    let len = old.cells.len().min(new.cells.len());
-    for i in 0..len {
-        if old.cells[i] != new.cells[i] {
-            let x = (i % new.width as usize) as u16;
-            let y = (i / new.width as usize) as u16;
-            out.push((x, y, new.cells[i]));
-        }
-    }
-    out
+    changed_cells(old, new).collect()
+}
+
+pub(super) fn changed_cells<'a>(old: &'a Buffer, new: &'a Buffer) -> impl Iterator<Item = (u16, u16, Cell)> + 'a {
+    let width = usize::from(new.width);
+    old.cells.iter().zip(&new.cells).enumerate().filter_map(move |(i, (old, new))| {
+        (width != 0 && old != new).then(|| ((i % width) as u16, (i / width) as u16, *new))
+    })
 }

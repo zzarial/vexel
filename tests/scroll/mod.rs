@@ -4,6 +4,35 @@ use crate::{AppState, Border, Color, Element, Event, Style};
 use super::{Buffer, Renderer};
 
 #[test]
+fn local_positions_scroll_with_their_parent() {
+    use crate::Position;
+
+    let mut app = AppState::new();
+    app.set_scrollable(0, true);
+    app.push_child(Element::container("panel", Style {
+        x: 1, margin: 1, height: Some(8), ..Default::default()
+    }));
+    app.push_child(Element::label("local", "L", Style {
+        x: 2, y: 3, height: Some(1), position: Position::Local, ..Default::default()
+    }));
+    let local = app.cursor;
+    app.cursor = 0;
+    app.push_child(Element::label("fixed", "A", Style {
+        x: 7, width: Some(1), height: Some(1), position: Position::Absolute, ..Default::default()
+    }));
+
+    let mut renderer = Renderer::new();
+    renderer.front = Buffer::new(10, 5);
+    renderer.draw_frame(&app, 10, 5);
+    assert_eq!(renderer.hit_test(3, 4), Some(local));
+    dispatch(Event::Scroll { x: 0, y: 1, delta: 2 }, &mut app, &renderer);
+    renderer.draw_frame(&app, 10, 5);
+    assert_eq!(renderer.hit_test(3, 2), Some(local));
+    assert_eq!(renderer.front.cells[23].ch, 'L');
+    assert_eq!(renderer.front.cells[7].ch, 'A');
+}
+
+#[test]
 fn scroll_clips_text_and_mouse_to_the_same_viewport() {
     let mut app = AppState::new();
     app.push_child(Element::container(

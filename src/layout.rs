@@ -99,6 +99,8 @@ fn project(app: &AppState, index: usize, offset: i64, clip: Geometry, layout: &m
     let (offset, clip) = if let Some(scroll) = app.scroll_offsets.get(&index) {
         let viewport = placement.area.inset(content_inset(el));
         (offset + scroll.get().clamp(0, placement.max_scroll), clip.intersect(viewport))
+    } else if matches!(el.data, ElementData::GridData { .. }) {
+        (offset, clip.intersect(placement.area.inset(content_inset(el))))
     } else {
         (offset, clip)
     };
@@ -127,6 +129,9 @@ pub fn measure(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
         None => match &el.data {
             // список без высоты = по числу элементов
             ElementData::ListData { items, .. } => items.len().min(usize::from(avail_h)) as u16,
+            ElementData::PairData { .. } => 1u16
+                .saturating_add(content_inset(el).saturating_mul(2))
+                .min(avail_h),
             _ => avail_h,
         },
     };
@@ -146,22 +151,28 @@ fn walk(
 
     let height = avail_h.unwrap_or(u16::MAX);
     let margin = el.style.margin;
-    let absolute = el.style.position == Position::Absolute;
+    let positioned = el.style.position != Position::Relative;
     let (x, y, w, h) = if el.style.align == Align::Center {
         let (w, h) = flow_size(app, el, avail_w, avail_h);
-        let (shift_x, shift_y) = if absolute {
+        let (shift_x, shift_y) = if positioned {
             (el.style_x().saturating_add(margin), el.style_y().saturating_add(margin))
         } else {
             (el.style_x(), 0)
         };
         let x = px.saturating_add(avail_w.saturating_sub(w) / 2).saturating_add(shift_x);
-        let y = if absolute { py + i64::from(height.saturating_sub(h) / 2) } else { py };
+        let y = if positioned { py + i64::from(height.saturating_sub(h) / 2) } else { py };
         (x, y + i64::from(shift_y), w, h)
     } else {
-        let (x, y) = if absolute {
-            (el.style_x().saturating_add(margin), i64::from(el.style_y().saturating_add(margin)))
-        } else {
-            (px.saturating_add(el.style_x()), py)
+        let (x, y) = match el.style.position {
+            Position::Relative => (px.saturating_add(el.style_x()), py),
+            Position::Local => (
+                px.saturating_add(el.style_x()).saturating_add(margin),
+                py + i64::from(el.style_y().saturating_add(margin)),
+            ),
+            Position::Absolute => (
+                el.style_x().saturating_add(margin),
+                i64::from(el.style_y().saturating_add(margin)),
+            ),
         };
         let free_w = avail_w.saturating_sub(x.saturating_sub(px));
         let free_h = avail_h.map(|h| (i64::from(h) - (y - py).max(0)).max(0) as u16);
@@ -173,6 +184,22 @@ fn walk(
     placements[el.index].area = area;
     let inner = area.inset(content_inset(el));
     let scrollable = app.scroll_offsets.contains_key(&el.index);
+    if let Some(grid) = grid_flow(app, el, inner.w) {
+        for cell in &grid.cells {
+            walk(app, cell.child, inner.x.saturating_add(cell.x), inner.y + i64::from(cell.y),
+                 grid.column_width, None, placements);
+        }
+        for &index in &el.children {
+            let child = &app.elements[index];
+            if child.style.position != Position::Relative {
+                walk(app, child, inner.x, inner.y, inner.w, Some(inner.h), placements);
+            }
+        }
+        if scrollable && inner.w > 0 {
+            placements[el.index].max_scroll = i64::from(grid.height.saturating_sub(inner.h));
+        }
+        return;
+    }
     let natural_flow = scrollable || (avail_h.is_none() && el.style.height.is_none()
         && matches!(el.data, ElementData::BoxData { .. }));
     let mut cursor_y = inner.y;
@@ -181,7 +208,7 @@ fn walk(
         let child = &app.elements[child_index];
         if !child.style.visible { continue; }
 
-        if child.style.position == Position::Absolute {
+        if child.style.position != Position::Relative {
             walk(app, child, inner.x, inner.y, inner.w, Some(inner.h), placements);
             continue;
         }
@@ -227,11 +254,60 @@ fn flow_size(app: &AppState, el: &Element, width: u16, height: Option<u16>) -> (
                     total.saturating_add(child.style.margin).saturating_add(height)
                 })
         }
+        ElementData::GridData { .. } => grid_flow(app, el, inner_w).map_or(0, |grid| grid.height),
         ElementData::InputData { .. } => return (w, h.max(1u16.saturating_add(inset))),
         ElementData::ButtonData { .. } => 1,
-        ElementData::ListData { .. } => return (w, h),
+        ElementData::ListData { .. } | ElementData::PairData { .. } => return (w, h),
     };
     (w, content_height.saturating_add(inset))
+}
+
+struct GridCell<'a> {
+    child: &'a Element,
+    x: u16,
+    y: u16,
+}
+
+struct GridFlow<'a> {
+    column_width: u16,
+    height: u16,
+    cells: Vec<GridCell<'a>>,
+}
+
+fn grid_flow<'a>(app: &'a AppState, el: &Element, width: u16) -> Option<GridFlow<'a>> {
+    let ElementData::GridData { max_columns, min_column_width } = el.data else { return None };
+    // Одна пустая колонка и строка между ячейками.
+    let columns = ((u32::from(width) + 1) / (u32::from(min_column_width.max(1)) + 1))
+        .clamp(1, u32::from(max_columns.max(1))) as u16;
+    let column_width = width.saturating_sub(columns - 1) / columns;
+    let mut grid = GridFlow { column_width, height: 0, cells: Vec::new() };
+    let mut row_height = 0;
+
+    for &index in &el.children {
+        let child = &app.elements[index];
+        if !child.style.visible || child.style.position != Position::Relative {
+            continue;
+        }
+        let col = (grid.cells.len() % usize::from(columns)) as u16;
+        if col == 0 && !grid.cells.is_empty() {
+            grid.height = grid.height.saturating_add(row_height).saturating_add(1);
+            row_height = 0;
+        }
+        let available_width = if child.style.align == Align::Center {
+            column_width
+        } else {
+            column_width.saturating_sub(child.style_x())
+        };
+        let (_, height) = flow_size(app, child, available_width, None);
+        row_height = row_height.max(child.style.margin.saturating_add(height));
+        grid.cells.push(GridCell {
+            child,
+            x: col.saturating_mul(column_width.saturating_add(1)),
+            y: grid.height.saturating_add(child.style.margin),
+        });
+    }
+    grid.height = grid.height.saturating_add(row_height);
+    Some(grid)
 }
 
 pub fn content_inset(el: &Element) -> u16 {

@@ -1,19 +1,19 @@
 // cargo run --example test
 //
-// Большой тест всей библиотеки vexel: один экран = все возможности сразу.
+// Прокручиваемый экран с примерами элементов и составных виджетов.
 // Правила при пополнении:
 // 1. у каждого элемента уникальный id — ищем по id, а не по индексу,
 //    поэтому блоки можно переставлять местами
-// 2. layout: relative-элементы живут в вертикальном потоке — стекаются
-//    от верха контента родителя, style.y не работает, style.x — сдвиг
-//    внутри строки; absolute — координаты от угла экрана, из потока исключён
+// 2. Старые секции закреплены внутри панели, новые карточки идут сеткой ниже.
 // 3. новый блок = отдельная build_* функция + комментарий, что именно проверяем
 // 4. элемент кладётся туда, где стоит app.cursor: перед вложением ставим cursor на родителя
 
 use std::cell::{Cell, RefCell};
 use std::io;
+use std::time::{Duration, Instant};
 
 use vexel::events::close_overlay;
+use vexel::genui::Registry;
 use vexel::{
     clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
     Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
@@ -23,6 +23,10 @@ use vexel::{
 mod icon_catalog;
 #[path = "test/styles.rs"]
 mod styles;
+#[path = "test/gen_widgets.rs"]
+mod gen_widgets;
+#[path = "test/gallery_templates.rs"]
+mod gallery_templates;
 
 use styles::button_style;
 
@@ -63,8 +67,7 @@ fn set_box_focus(app: &mut AppState, box_id: &'static str, highlight: Color) {
 
 // ───────────── блоки экрана ─────────────
 
-// title и status — единственные relative-дети root: живут в потоке,
-// стекаются от верха экрана (y=0 и y=1), style.y у них не указан
+// Заголовок и статус идут перед секциями.
 fn build_title(app: &mut AppState) {
     app.push_child(Element::text(
         "title",
@@ -97,19 +100,17 @@ fn build_status(app: &mut AppState) {
     ));
 }
 
-// дальше идёт сетка секций. верхний уровень — absolute (аварийный люк:
-// колонки бок о бок потоком пока не выражаются), внутри каждого бокса
-// дети живут в потоке: стекаются от верха контента, y из стиля не берётся
+// Координаты старых секций отсчитываются от панели под статусом.
 
-fn build_colors(app: &mut AppState) {
+fn build_colors(app: &mut AppState, parent: usize) {
     // контейнер с рамкой + все 16 NamedColor одной колонкой
-    app.cursor = 0;
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_colors", Style {
         x: 1,
-        y: 3,
+        y: 1,
         width: Some(22),
         height: Some(19),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -159,15 +160,15 @@ fn build_colors(app: &mut AppState) {
     }
 }
 
-fn build_rgb(app: &mut AppState) {
+fn build_rgb(app: &mut AppState, parent: usize) {
     // truecolor: цвет символов и заливка через Rgb
-    app.cursor = 0;
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_rgb", Style {
         x: 24,
-        y: 3,
+        y: 1,
         width: Some(30),
         height: Some(10),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -217,15 +218,15 @@ fn build_rgb(app: &mut AppState) {
     }));
 }
 
-fn build_text_styles(app: &mut AppState) {
+fn build_text_styles(app: &mut AppState, parent: usize) {
     // все 8 комбинаций TextStyle (3 флага = 2^3)
-    app.cursor = 0;
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_styles", Style {
         x: 1,
-        y: 22,
+        y: 20,
         width: Some(22),
         height: Some(10),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -254,14 +255,14 @@ fn build_text_styles(app: &mut AppState) {
     }
 }
 
-fn build_controls(app: &mut AppState, folder: &str) {
-    app.cursor = 0;
+fn build_controls(app: &mut AppState, parent: usize, folder: &str) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_controls", Style {
         x: 24,
-        y: 13,
+        y: 11,
         width: Some(30),
         height: Some(20), // 6 кнопок по 3 строки + рамка
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -380,6 +381,10 @@ const MODAL_ITEMS: [&str; 8] = [
 ];
 
 fn open_modal(app: &mut AppState) {
+    if app.overlay.is_some() {
+        return;
+    }
+
     // уже создавали раньше? тогда просто показать (элементы не удаляются из вектора)
     if let Some(index) = app.find_id("modal") {
         app.set_subtree_visible(index, true);
@@ -511,14 +516,14 @@ fn close_modal(app: &mut AppState) {
     set_status(app, "modal: closed");
 }
 
-fn build_inputs(app: &mut AppState) {
-    app.cursor = 0;
+fn build_inputs(app: &mut AppState, parent: usize) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_inputs", Style {
         x: 55,
-        y: 3,
+        y: 1,
         width: Some(30),
         height: Some(18),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -598,14 +603,14 @@ fn build_inputs(app: &mut AppState) {
     app.push_child(input_none);
 }
 
-fn build_misc(app: &mut AppState) {
-    app.cursor = 0;
+fn build_misc(app: &mut AppState, parent: usize) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_misc", Style {
         x: 55,
-        y: 21,
+        y: 19,
         width: Some(30),
         height: Some(7),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -656,14 +661,14 @@ fn theme_custom() -> vexel::Theme {
 }
 
 // блок-свитч тем: кнопки, каждая ставит свою тему в app.theme
-fn build_themes(app: &mut AppState) {
-    app.cursor = 0;
+fn build_themes(app: &mut AppState, parent: usize) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_themes", Style {
         x: 86,
-        y: 3,
+        y: 1,
         width: Some(34),
         height: Some(12),
-        position: Position::Absolute,
+        position: Position::Local,
         // стартовый цвет = цвет покоя (BrightBlack), как у всех боксов:
         // жёлтый здесь выглядит как залипший hover-эффект
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
@@ -717,14 +722,14 @@ fn build_themes(app: &mut AppState) {
     app.push_sibling(theme_light);
 }
 
-fn build_scroll(app: &mut AppState) {
-    app.cursor = 0;
+fn build_scroll(app: &mut AppState, parent: usize) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_scroll", Style {
         x: 86,
-        y: 15,
+        y: 13,
         width: Some(34),
         height: Some(10),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -765,17 +770,62 @@ fn build_scroll(app: &mut AppState) {
     }
 }
 
+fn build_widget_gallery(app: &mut AppState) {
+    app.cursor = 0;
+    app.push_child(Element::label("gen_widgets_hint", "Виджеты", Style {
+        x: 1,
+        margin: 1,
+        height: Some(1),
+        text_style: TextStyle::Bold,
+        ..Default::default()
+    }));
+    app.push_sibling(Element::grid("gen_widgets", 4, 28, Style::default()));
+    let parent = app.cursor;
+    let mut registry = Registry::new();
+    gallery_templates::register(&mut registry);
+    mount_gallery_widget(&registry, app, parent, gen_widgets::OVERVIEW);
+    let ready_at = Instant::now() + Duration::from_millis(350);
+    let mounted = Cell::new(false);
+    app.elements[parent].code = Some(ElementCode {
+        on_tick: Some(Box::new(move |app, _| {
+            if Instant::now() >= ready_at && !mounted.replace(true) {
+                for program in [
+                    gen_widgets::TODO,
+                    gen_widgets::HELP,
+                    gen_widgets::QUIZ,
+                    gen_widgets::NOTICES,
+                    gen_widgets::DIAGRAM,
+                ] {
+                    mount_gallery_widget(&registry, app, parent, program);
+                }
+            }
+            false
+        })),
+        ..Default::default()
+    });
+}
+
+fn mount_gallery_widget(registry: &Registry, app: &mut AppState, parent: usize, program: &str) {
+    if let Err(errors) = registry.mount(app, parent, program) {
+        let error = &errors[0];
+        app.set_text(
+            "gen_widgets_hint",
+            &format!("Строка {} — {}", error.line, error.message),
+        );
+    }
+}
+
 // debug-бокс: живой снимок AppState. подписи статичные, значения обновляются
 // из on_tick контейнера — и только когда строка-сводка реально изменилась,
 // иначе каждый кадр помечал бы экран dirty без нужды
-fn build_debug(app: &mut AppState) {
-    app.cursor = 0;
+fn build_debug(app: &mut AppState, parent: usize) {
+    app.cursor = parent;
     app.push_child(Element::container_rounded("box_debug", Style {
         x: 86,
-        y: 25,
+        y: 23,
         width: Some(34),
         height: Some(13),
-        position: Position::Absolute,
+        position: Position::Local,
         border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
@@ -790,10 +840,7 @@ fn build_debug(app: &mut AppState) {
         ..Default::default()
     }));
 
-    // пары label/value на одной строке. в потоке каждый ребёнок занимает
-    // свою строку, поэтому оба absolute: координаты от угла экрана, поток не двигают.
-    // push_child опускает cursor на нового ребёнка — перед каждым пушем
-    // возвращаем курсор на контейнер, иначе пары уедут детьми друг друга
+    // Координаты подписей и значений внутри рамки.
     let rows = [
         ("focused", 27),
         ("cursor",  28),
@@ -809,21 +856,20 @@ fn build_debug(app: &mut AppState) {
     for (name, y) in rows {
         app.cursor = app.find_id("box_debug").expect("box_debug");
         app.push_child(Element::label(&format!("dbg_l_{name}"), name, Style {
-            x: 87,
-            y,
+            y: y - 26,
             width: Some(8),
             height: Some(1),
-            position: Position::Absolute,
+            position: Position::Local,
             color: Color::Named(NamedColor::BrightBlack),
             ..Default::default()
         }));
         app.cursor = app.find_id("box_debug").expect("box_debug");
         app.push_child(Element::text(&format!("dbg_v_{name}"), "-", Style {
-            x: 97,
-            y,
+            x: 10,
+            y: y - 26,
             width: Some(21),
             height: Some(1),
-            position: Position::Absolute,
+            position: Position::Local,
             color: Color::Named(NamedColor::BrightWhite),
             ..Default::default()
         }));
@@ -930,18 +976,25 @@ fn main() -> io::Result<()> {
         ..Default::default()
     });
 
+    app.set_scrollable(0, true);
     build_title(&mut app);
     build_status(&mut app);
-    build_colors(&mut app);
-    build_rgb(&mut app);
-    build_text_styles(&mut app);
+    app.cursor = 0;
+    // Заголовок и статус занимают две строки. Панель заканчивается на строке 38.
+    app.push_child(Element::container("dashboard", Style { height: Some(36), ..Default::default() }));
+    let dashboard = app.cursor;
+
+    build_colors(&mut app, dashboard);
+    build_rgb(&mut app, dashboard);
+    build_text_styles(&mut app, dashboard);
     let folder = icon_catalog::ICONS.resolve("folder").map_err(io::Error::other)?;
-    build_controls(&mut app, folder);
-    build_inputs(&mut app);
-    build_misc(&mut app);
-    build_themes(&mut app);
-    build_debug(&mut app);
-    build_scroll(&mut app);
+    build_controls(&mut app, dashboard, folder);
+    build_inputs(&mut app, dashboard);
+    build_misc(&mut app, dashboard);
+    build_themes(&mut app, dashboard);
+    build_debug(&mut app, dashboard);
+    build_scroll(&mut app, dashboard);
+    build_widget_gallery(&mut app);
 
     // hover-эффект боксов: рамка подсвечивается при наведении (on_focus),
     // гаснет при уходе (on_unfocus). боксы mode 2 — hover двигает фокус
