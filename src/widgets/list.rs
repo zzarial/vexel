@@ -65,6 +65,7 @@ impl ElementData {
     pub fn selectable_len(&self) -> usize {
         let text = match self {
             ElementData::TextData(t) | ElementData::LabelData(t) => t,
+            ElementData::RichTextData(t) => &t.text,
             ElementData::InputData { value, placeholder, .. } => {
                 if value.is_empty() { placeholder } else { value }
             }

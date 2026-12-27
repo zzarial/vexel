@@ -27,6 +27,8 @@ mod styles;
 mod gen_widgets;
 #[path = "test/gallery_templates.rs"]
 mod gallery_templates;
+#[path = "test/markdown.rs"]
+mod markdown;
 
 use styles::button_style;
 
@@ -651,6 +653,8 @@ fn theme_custom() -> vexel::Theme {
     use std::collections::HashMap;
     let mut palette = HashMap::new();
     palette.insert(NamedColor::Red, Color::Rgb(Rgb { r: 255, g: 60, b: 60 }));
+    palette.insert(NamedColor::BrightCyan, Color::Rgb(Rgb { r: 255, g: 170, b: 85 }));
+    palette.insert(NamedColor::BrightBlack, Color::Rgb(Rgb { r: 144, g: 153, b: 184 }));
     palette.insert(NamedColor::White, Color::Rgb(Rgb { r: 240, g: 240, b: 240 }));
     palette.insert(NamedColor::BrightWhite, Color::Rgb(Rgb { r: 255, g: 255, b: 255 }));
     vexel::Theme {
@@ -712,6 +716,11 @@ fn build_themes(app: &mut AppState, parent: usize) {
         on_click: Some(Box::new(|_, app: &mut AppState| {
             app.theme = vexel::Theme {
                 background: Color::Rgb(Rgb { r: 235, g: 235, b: 230 }),
+                palette: [
+                    (NamedColor::White, Color::BLACK),
+                    (NamedColor::BrightCyan, Color::Rgb(Rgb { r: 0, g: 86, b: 105 })),
+                    (NamedColor::BrightBlack, Color::Rgb(Rgb { r: 75, g: 82, b: 95 })),
+                ].into(),
                 ..Default::default()
             };
             set_status(app, "theme: light");
@@ -994,6 +1003,7 @@ fn main() -> io::Result<()> {
     build_themes(&mut app, dashboard);
     build_debug(&mut app, dashboard);
     build_scroll(&mut app, dashboard);
+    markdown::build(&mut app);
     build_widget_gallery(&mut app);
 
     // hover-эффект боксов: рамка подсвечивается при наведении (on_focus),

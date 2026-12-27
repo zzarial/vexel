@@ -3,7 +3,7 @@ use std::rc::Rc;
 use crate::app::AppState;
 use crate::element::{Element, ElementCode, ElementData, FocusMode, InputExpansion};
 use crate::events::Event;
-use crate::style::{Align, Border, NamedColor, Style, TextStyle};
+use crate::style::{Align, Border, Color, NamedColor, Style, TextStyle};
 
 use super::component::{Component, ComponentData, GenEvent};
 use super::mount::BuildContext;
@@ -14,9 +14,9 @@ pub fn card(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     let ComponentData::Card { title } = &component.data else {
         return Err("card: внутренняя ошибка шаблона".into());
     };
-    g.app.push_child(Element::container_rounded(&g.id_for(""), card_style(g.app)));
+    g.app.push_child(Element::container_rounded(&g.id_for(""), card_style()));
     let index = g.app.cursor;
-    g.app.push_child(Element::label(&g.id_for("title"), title, heading_style(g.app)));
+    g.app.push_child(Element::label(&g.id_for("title"), title, heading_style()));
     // подсветка рамки карточки: hover по детям всплывает до контейнера
     g.app.elements[index].code = Some(ElementCode {
         on_focus: Some(Box::new(set_border(true))),
@@ -38,8 +38,8 @@ pub fn stat(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     let ComponentData::Stat { title, value } = &component.data else {
         return Err("stat: внутренняя ошибка шаблона".into());
     };
-    g.app.push_child(Element::label(&g.id_for(""), title, muted_style(g.app)));
-    g.app.push_sibling(Element::text(&g.id_for("value"), value, heading_style(g.app)));
+    g.app.push_child(Element::label(&g.id_for(""), title, muted_style()));
+    g.app.push_sibling(Element::text(&g.id_for("value"), value, heading_style()));
     Ok(())
 }
 
@@ -60,7 +60,7 @@ pub fn button(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Str
     let id = g.id_for("");
     let action = action.clone();
     let handler = g.on_event.as_ref().cloned();
-    g.app.push_child(Element::button(&id, label, button_style(g.app)));
+    g.app.push_child(Element::button(&id, label, button_style()));
     let index = g.app.cursor;
     g.app.elements[index].code = Some(ElementCode {
         on_click: Some(Box::new(move |_, app| {
@@ -88,7 +88,7 @@ pub fn checkbox(g: &mut BuildContext<'_>, component: &Component) -> Result<(), S
     Ok(())
 }
 
-fn checkbox_element(
+pub(crate) fn checkbox_element(
     id: String,
     label: &str,
     checked: bool,
@@ -163,7 +163,7 @@ pub fn pair(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     let ComponentData::Pair { label, value, total } = &component.data else {
         return Err("pair: внутренняя ошибка шаблона".into());
     };
-    let style = if *total { heading_style(g.app) } else { Style::default() };
+    let style = if *total { heading_style() } else { Style::default() };
     g.app.push_child(Element::pair(&g.id_for(""), label, value, style));
     Ok(())
 }
@@ -174,7 +174,7 @@ pub fn divider(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
     }
     g.app.push_child(Element::label(&g.id_for(""), "", Style {
         height: Some(1),
-        border: Some(Border { width: 1, color: g.app.theme.color(NamedColor::BrightBlack) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }));
     Ok(())
@@ -188,8 +188,8 @@ pub fn badge(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Stri
     g.app.push_child(Element::label(&g.id_for(""), &format!(" {label} "), Style {
         width: Some(width),
         height: Some(1),
-        background: Some(g.app.theme.color(NamedColor::BrightBlack)),
-        color: g.app.theme.color(NamedColor::BrightWhite),
+        background: Some(Color::Named(NamedColor::BrightBlack)),
+        color: Color::Named(NamedColor::BrightWhite),
         ..Default::default()
     }));
     Ok(())
@@ -202,7 +202,7 @@ pub fn todo(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     g.app.push_child(Element::container(&g.id_for(""), Style::default()));
     let done = items.iter().filter(|(_, checked)| *checked).count();
     g.app.push_child(Element::pair(
-        &g.id_for("progress"), "Готово", &format!("{done} из {}", items.len()), muted_style(g.app),
+        &g.id_for("progress"), "Готово", &format!("{done} из {}", items.len()), muted_style(),
     ));
     let progress = g.app.cursor;
     let start = g.app.elements.len();
@@ -241,7 +241,7 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
             let id = g.id_for(&format!("arrow{row}"));
             let arrow = Element::label(&id, "↓", Style {
                 width: Some(1), height: Some(1), align: Align::Center,
-                color: g.app.theme.color(NamedColor::Cyan), ..Default::default()
+                color: Color::Named(NamedColor::Cyan), ..Default::default()
             });
             g.app.push_child(arrow);
             g.app.cursor = root;
@@ -255,14 +255,14 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
         for (column, label) in stage.iter().enumerate() {
             g.app.cursor = parent;
             let id = g.id_for(&format!("node{row}-{column}"));
-            let mut style = choice_style(g.app);
+            let mut style = choice_style();
             if !parallel {
                 style.width = Some(node_width);
                 style.align = Align::Center;
             }
             if row + 1 == stages.len() {
-                style.background = Some(g.app.theme.color(NamedColor::BrightBlack));
-                style.color = g.app.theme.color(NamedColor::BrightWhite);
+                style.background = Some(Color::Named(NamedColor::BrightBlack));
+                style.color = Color::Named(NamedColor::BrightWhite);
             }
             g.app.push_child(Element::label(&id, &format!(" {label} "), style));
         }
@@ -279,25 +279,23 @@ pub fn quiz(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     g.app.push_child(Element::container(&g.id_for(""), Style::default()));
     g.app.push_child(Element::label(&g.id_for("question"), question, Style {
         margin: 1,
-        ..heading_style(g.app)
+        ..heading_style()
     }));
     let first = g.app.elements.len();
     let feedback = first + options.len();
     for (number, label) in options.iter().enumerate() {
         let explanation = explanation.clone();
         let id = g.id_for(&format!("option{}", number + 1));
-        let mut option = Element::pair(&id, &format!(" {label}"), "", choice_style(g.app));
+        let mut option = Element::pair(&id, &format!(" {label}"), "", choice_style());
         option.focus_mode = FocusMode::Click;
         option.code = Some(ElementCode {
             on_click: Some(Box::new(move |_, app| {
                 let passed = number == correct;
                 let accent = if passed { NamedColor::BrightGreen } else { NamedColor::BrightRed };
-                let color = app.theme.color(accent);
-                for index in first..feedback {
-                    let selected = index == first + number;
-                    let style = choice_style(app);
-                    let element = &mut app.elements[index];
-                    element.style = style;
+                let color = Color::Named(accent);
+                for (index, element) in app.elements[first..feedback].iter_mut().enumerate() {
+                    let selected = index == number;
+                    element.style = choice_style();
                     if let ElementData::PairData { value, .. } = &mut element.data {
                         value.clear();
                         if selected {
@@ -328,46 +326,46 @@ pub fn quiz(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     }
     g.app.push_sibling(Element::label(&g.id_for("feedback"), "Выберите один ответ.", Style {
         margin: 1,
-        ..muted_style(g.app)
+        ..muted_style()
     }));
     Ok(())
 }
 
-fn choice_style(app: &AppState) -> Style {
+fn choice_style() -> Style {
     Style {
-        border: Some(Border { width: 1, color: app.theme.color(NamedColor::BrightBlack) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }
 }
 
-fn card_style(app: &AppState) -> Style {
+fn card_style() -> Style {
     Style {
         padding: 1,
         margin: 1,
-        border: Some(Border { width: 1, color: app.theme.color(NamedColor::BrightBlack) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
         ..Default::default()
     }
 }
 
-fn heading_style(app: &AppState) -> Style {
+fn heading_style() -> Style {
     Style {
         text_style: TextStyle::Bold,
-        color: app.theme.color(NamedColor::White),
+        color: Color::Named(NamedColor::White),
         ..Default::default()
     }
 }
 
-fn muted_style(app: &AppState) -> Style {
+fn muted_style() -> Style {
     Style {
-        color: app.theme.color(NamedColor::BrightBlack),
+        color: Color::Named(NamedColor::BrightBlack),
         ..Default::default()
     }
 }
 
-fn button_style(app: &AppState) -> Style {
+fn button_style() -> Style {
     Style {
-        background: Some(app.theme.color(NamedColor::Blue)),
-        color: app.theme.color(NamedColor::Black),
+        background: Some(Color::Named(NamedColor::Blue)),
+        color: Color::Named(NamedColor::Black),
         margin: 1,
         ..Default::default()
     }
@@ -376,7 +374,7 @@ fn button_style(app: &AppState) -> Style {
 fn set_border(on: bool) -> impl Fn(&mut AppState, usize) -> bool {
     move |app, index| {
         if let Some(border) = &mut app.elements[index].style.border {
-            border.color = app.theme.color(if on { NamedColor::White } else { NamedColor::BrightBlack });
+            border.color = Color::Named(if on { NamedColor::White } else { NamedColor::BrightBlack });
         }
         true
     }

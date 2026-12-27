@@ -98,7 +98,7 @@ impl Renderer {
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
         let mut last_fg: Option<Color> = None;
         let mut last_bg: Option<Option<Color>> = None;
-        let default_attrs = (false, false, false);
+        let default_attrs = (false, false, false, false);
         let mut last_attrs = default_attrs;
         let mut next_cursor = None;
         for (x, y, cell) in changed_cells(&self.back, &self.front) {
@@ -107,7 +107,7 @@ impl Renderer {
             }
             // Продвижение на одну колонку гарантировано для печатного ASCII.
             next_cursor = matches!(cell.ch, ' '..='~').then_some((x.saturating_add(1), y));
-            let attrs = (cell.bold, cell.italic, cell.underline);
+            let attrs = (cell.bold, cell.italic, cell.underline, cell.strike);
             if last_attrs != attrs {
                 if last_attrs != default_attrs {
                     stdout.queue(SetAttribute(Attribute::Reset))?;
@@ -117,6 +117,7 @@ impl Renderer {
                 if cell.bold { stdout.queue(SetAttribute(Attribute::Bold))?; }
                 if cell.italic { stdout.queue(SetAttribute(Attribute::Italic))?; }
                 if cell.underline { stdout.queue(SetAttribute(Attribute::Underlined))?; }
+                if cell.strike { stdout.queue(SetAttribute(Attribute::CrossedOut))?; }
                 last_attrs = attrs;
             }
             if last_fg != Some(cell.fg) {

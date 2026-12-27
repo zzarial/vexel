@@ -8,11 +8,12 @@ pub struct Cell {
     pub bold: bool,
     pub italic: bool,
     pub underline: bool,
+    pub strike: bool,
 }
 
 impl Default for Cell {
     fn default() -> Self {
-        Self { ch: ' ', fg: Color::WHITE, bg: None, bold: false, italic: false, underline: false }
+        Self { ch: ' ', fg: Color::WHITE, bg: None, bold: false, italic: false, underline: false, strike: false }
     }
 }
 

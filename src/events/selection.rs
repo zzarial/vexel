@@ -68,7 +68,7 @@ pub(crate) fn same_selection_group(app: &AppState, first: usize, second: usize) 
         && [first, second].into_iter().all(|element| {
             element.style.visible
                 && element.style.position == Position::Relative
-                && matches!(element.data, ElementData::TextData(_))
+                && element.data.flowing_text().is_some()
         })
 }
 
@@ -85,16 +85,16 @@ pub(crate) fn selection_text(app: &AppState) -> Option<String> {
 }
 
 pub(crate) fn is_selectable(app: &AppState, index: usize) -> bool {
-    matches!(&app.elements[index].data, ElementData::TextData(_) | ElementData::InputData { .. })
+    let data = &app.elements[index].data;
+    data.flowing_text().is_some() || matches!(data, ElementData::InputData { .. })
 }
 
 fn el_text(el: &Element) -> Option<&str> {
     match &el.data {
-        ElementData::TextData(t) => Some(t),
         ElementData::InputData { value, placeholder, .. } => {
             Some(if value.is_empty() { placeholder } else { value })
         }
-        _ => None,
+        data => data.flowing_text(),
     }
 }
 
@@ -106,7 +106,7 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
     let row = (i64::from(y) - rect.y - i64::from(inset)).max(0) as usize;
     let line_len = rect.w.saturating_sub(inset.saturating_mul(2)) as usize;
     let len = el.data.selectable_len();
-    let pos = if let ElementData::TextData(text) = &el.data {
+    let pos = if let Some(text) = el.data.flowing_text() {
         crate::text::rows(text, line_len).nth(row).map_or(len, |line| line.position(col.into()))
     } else {
         (row * line_len + usize::from(col)).min(len)
@@ -127,7 +127,7 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
         Event::ShiftRight => ((pos as usize + 1).min(limit)) as u16,
         Event::ShiftUp | Event::ShiftDown => {
             let l = inner_width(app, el);
-            if let ElementData::TextData(text) = &app.elements[el].data {
+            if let Some(text) = app.elements[el].data.flowing_text() {
                 let lines: Vec<_> = crate::text::rows(text, l).collect();
                 let row = lines.partition_point(|line| line.start <= usize::from(pos)) - 1;
                 let column = usize::from(pos) - lines[row].start;

@@ -1,6 +1,7 @@
 use crate::app::AppState;
 use crate::events::Event;
-use crate::style::Style;
+use crate::style::{Color, Style, TextStyle};
+use std::ops::Range;
 
 pub struct Element {
     pub id: String,
@@ -32,6 +33,9 @@ impl Element {
     pub fn text(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::TextData(text.to_string()), style)
         
+    }
+    pub fn rich_text(id: &str, text: RichText, style: Style) -> Self {
+        Self::new(id, ElementData::RichTextData(text), style)
     }
     pub fn label(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::LabelData(text.to_string()), style)
@@ -81,6 +85,7 @@ pub enum ElementData {
     BoxData { is_rounded: bool },
     GridData { max_columns: u16, min_column_width: u16 },
     TextData(String),
+    RichTextData(RichText),
     LabelData(String),
     PairData { label: String, value: String },
     ButtonData { label: String },
@@ -99,6 +104,33 @@ pub enum ElementData {
         items: Vec<String>,
         selected: usize,
     },
+}
+
+#[derive(Clone, Default, PartialEq)]
+pub struct RichText {
+    pub text: String,
+    /// Non-overlapping spans in ascending order.
+    pub spans: Vec<TextSpan>,
+}
+
+#[derive(Clone, PartialEq)]
+pub struct TextSpan {
+    /// Half-open range in characters of `RichText::text`.
+    pub range: Range<usize>,
+    pub style: TextStyle,
+    pub color: Option<Color>,
+    pub background: Option<Color>,
+    pub strike: bool,
+}
+
+impl ElementData {
+    pub(crate) fn flowing_text(&self) -> Option<&str> {
+        match self {
+            Self::TextData(text) => Some(text),
+            Self::RichTextData(text) => Some(&text.text),
+            _ => None,
+        }
+    }
 }
 
 // алиасы сигнатур кулбеков: без них каждый Option<Box<dyn Fn(...)>> — простыня

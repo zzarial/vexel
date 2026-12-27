@@ -1,5 +1,5 @@
 use crate::app::AppState;
-use crate::element::{CaretMode, Element, ElementData};
+use crate::element::{CaretMode, Element, ElementData, TextSpan};
 use crate::layout::{content_inset, Geometry, Placement, Rect};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
@@ -53,7 +53,8 @@ pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppS
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
         ElementData::PairData { label, value } => draw_pair(buf, el, r, &app.theme, label, value),
-        ElementData::TextData(_) => draw_text(buf, app, el, r),
+        ElementData::TextData(text) => draw_text_common(buf, el, text, &[], r, &app.theme, app.sel_range(el.index)),
+        ElementData::RichTextData(text) => draw_text_common(buf, el, &text.text, &text.spans, r, &app.theme, app.sel_range(el.index)),
         ElementData::BoxData { .. } | ElementData::GridData { .. } => {
             draw_box_sized(buf, el, r.x, r.y, r.w, r.h, &app.theme)
         }
@@ -69,15 +70,11 @@ fn is_selected(pos: usize, sel: Option<(usize, usize)>) -> bool {
     matches!(sel, Some((start, end)) if start <= pos && pos < end)
 }
 
-fn draw_text(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
-    let ElementData::TextData(text) = &el.data else { return };
-    draw_text_common(buf, el, text, r, &app.theme, app.sel_range(el.index));
-}
 fn draw_label(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let ElementData::LabelData(text) = &el.data else { return };
-    draw_text_common(buf, el, text, r, theme, None); // служебный: не выделяется
+    draw_text_common(buf, el, text, &[], r, theme, None); // служебный: не выделяется
 }
-fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, theme: &Theme, sel: Option<(usize, usize)>) {
+fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, spans: &[TextSpan], r: Rect, theme: &Theme, sel: Option<(usize, usize)>) {
     // нулевой размер = элементу не хватило места, рисовать нечего
     if r.w == 0 || r.h == 0 { return; }
     let (x, y) = (r.x, r.y);
@@ -89,7 +86,7 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, th
     if let Some(bg) = bg {
         for row in buf.visible_rows(y, r.h) {
             for col in 0..r.w {
-                buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg, bg: Some(bg), bold, italic, underline });
+                buf.set(x.saturating_add(col), y.saturating_add(row), Cell { ch: ' ', fg, bg: Some(bg), bold, italic, underline, strike: false });
             }
         }
     }
@@ -103,14 +100,28 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, r: Rect, th
     let width = usize::from(r.w.saturating_sub(inset.saturating_mul(2)));
     if width == 0 { return; }
     let visible = buf.visible_rows(ty, r.h.saturating_sub(inset.saturating_mul(2)));
+    let mut spans = spans.iter().peekable();
     for (y, row) in visible.clone().zip(crate::text::rows(text, width).skip(visible.start.into())) {
         for (col, ch) in row.text.chars().enumerate() {
-            let bg = if is_selected(row.start + col, sel) {
+            let pos = row.start + col;
+            while spans.peek().is_some_and(|span| span.range.end <= pos) {
+                spans.next();
+            }
+            let span = spans.peek().filter(|span| span.range.contains(&pos));
+            let bg = if is_selected(pos, sel) {
                 theme.selection_bg
             } else {
-                bg_fallback(el.style.background, theme)
+                bg_fallback(span.and_then(|span| span.background).or(el.style.background), theme)
             };
-            buf.set(tx.saturating_add(col as u16), ty.saturating_add(y), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
+            buf.set(tx.saturating_add(col as u16), ty.saturating_add(y), Cell {
+                ch,
+                fg: span.and_then(|span| span.color).unwrap_or(fg),
+                bg: Some(bg),
+                bold: bold || span.is_some_and(|span| span.style.bold()),
+                italic: italic || span.is_some_and(|span| span.style.italic()),
+                underline: underline || span.is_some_and(|span| span.style.underline()),
+                strike: span.is_some_and(|span| span.strike),
+            });
         }
     }
 }
@@ -166,14 +177,14 @@ fn draw_list(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
         // полоса на всю ширину строки
         let row_bg = if is_sel { theme.selection_bg } else { bg_fallback(el.style.background, theme) };
         for col in 0..r.w {
-            buf.set(r.x.saturating_add(col), y, Cell { ch: ' ', fg, bg: Some(row_bg), bold, italic, underline });
+            buf.set(r.x.saturating_add(col), y, Cell { ch: ' ', fg, bg: Some(row_bg), bold, italic, underline, strike: false });
         }
         // текст: паддинг 1 колонка от края полосы, обрезка по ширине
         let prefix = if is_sel { "▪ " } else { "  " };
         for (n, ch) in format!("{prefix}{item}").chars().enumerate() {
             let col = n as u16 + 1;
             if col >= r.w.saturating_sub(1) { break; }
-            buf.set(r.x.saturating_add(col), y, Cell { ch, fg, bg: Some(row_bg), bold, italic, underline });
+            buf.set(r.x.saturating_add(col), y, Cell { ch, fg, bg: Some(row_bg), bold, italic, underline, strike: false });
         }
     }
 }
@@ -195,7 +206,7 @@ fn draw_button(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let tx = r.x.saturating_add(inset).saturating_add(iw.saturating_sub(len) / 2);
     let ty = r.y.saturating_add(inset).saturating_add(ih / 2);
     for (i, ch) in label.chars().take(iw as usize).enumerate() {
-        buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg: el.style.color, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline });
+        buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg: el.style.color, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline, strike: false });
     }
 }
 
@@ -237,7 +248,7 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
             } else {
                 bg_fallback(el.style.background, theme)
             };
-            buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline });
+            buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline, strike: false });
         }
 
         // каретка: инверсия ячейки под курсором (фон = цвет текста, символ = цвет
@@ -255,6 +266,7 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
                         fg: bg_fallback(el.style.background, theme),
                         bg: Some(el.style.color),
                         bold, italic, underline,
+                        strike: false,
                     },
                 );
             }

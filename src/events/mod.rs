@@ -85,8 +85,8 @@ pub(crate) fn read_terminal_event() -> std::io::Result<Option<Event>> {
             MouseEventKind::Drag(MouseButton::Left) => Some(Event::MouseDrag { x: m.column, y: m.row }),
             MouseEventKind::Up(MouseButton::Left) => Some(Event::MouseUp { x: m.column, y: m.row }),
             MouseEventKind::Moved => Some(Event::MouseMove { x: m.column, y: m.row }),
-            MouseEventKind::ScrollUp => Some(Event::Scroll { x: m.column, y: m.row, delta: -1 }),
-            MouseEventKind::ScrollDown => Some(Event::Scroll { x: m.column, y: m.row, delta: 1 }),
+            MouseEventKind::ScrollUp => Some(Event::Scroll { x: m.column, y: m.row, delta: -2 }),
+            MouseEventKind::ScrollDown => Some(Event::Scroll { x: m.column, y: m.row, delta: 2 }),
             _ => None,
         },
         // --- вставка ---

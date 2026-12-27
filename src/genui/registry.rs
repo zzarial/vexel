@@ -14,7 +14,7 @@ pub type EventHandler = Rc<dyn Fn(&mut AppState, GenEvent)>;
 
 pub struct Registry {
     map: HashMap<&'static str, (Builder, bool)>,
-    pub(super) on_event: Option<EventHandler>,
+    pub(crate) on_event: Option<EventHandler>,
 }
 
 impl Registry {

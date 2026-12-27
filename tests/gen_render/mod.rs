@@ -4,6 +4,8 @@ use crate::{AppState, Element, Event, NamedColor, Style};
 
 use super::{Buffer, Renderer};
 
+mod markdown;
+
 #[test]
 fn overlay_border_uses_outer_edges_and_overlay_background() {
     use crate::{Border, Color};
