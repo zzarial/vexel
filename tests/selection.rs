@@ -25,6 +25,21 @@ fn shift_down_at_last_row_keeps_position() {
 }
 
 #[test]
+fn shift_end_uses_head_element_length() {
+    let (mut app, idx) = input_app("abcdef");
+    app.focused = idx;
+    app.cursor = 0;
+    app.push_child(Element::text("t", "abcd", Style::default()));
+    let t_idx = app.cursor;
+    app.anchor = Some((t_idx, 1));
+    app.head = Some((t_idx, 1));
+    let renderer = Renderer::new();
+    vexel::events::dispatch(Event::ShiftEnd, &mut app, &renderer);
+    // старый код брал длину value focused-инпута (6), а не head-элемента
+    assert_eq!(app.head, Some((t_idx, 4)));
+}
+
+#[test]
 fn delete_cut_range_and_sets_caret() {
     let (mut app, idx) = input_app("abcdef");
     app.anchor = Some((idx, 1));

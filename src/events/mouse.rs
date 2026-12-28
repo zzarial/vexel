@@ -30,6 +30,12 @@ pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_even
         bubble_focus(app, target);
         app.focused = target;
     }
+    if matches!(app.elements[target].data, ElementData::InputData { .. }) {
+        let pos = pos_in_element(app, r, target, x, y);
+        if let ElementData::InputData { caret, .. } = &mut app.elements[target].data {
+            *caret = usize::from(pos);
+        }
+    }
     if let ElementData::ListData { items, selected } = &mut app.elements[target].data
         && let Some(row) = r.geometry_of(target).and_then(|area| usize::try_from(i64::from(y) - area.y).ok())
         && row < items.len()
