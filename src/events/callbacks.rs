@@ -47,8 +47,17 @@ pub(crate) fn call_on_select(app: &mut AppState, target: usize, selected: usize)
     handled
 }
 
-pub(crate) fn call_on_focus(app: &mut AppState, target: usize) {
-    let Some(cb) = take_focus(app, target) else { return };
+pub(crate) fn call_on_change(app: &mut AppState, target: usize, value: String) {
+    let Some(cb) = app.elements.get_mut(target)
+        .and_then(|e| e.code.as_mut())
+        .and_then(|c| c.on_change.take()) else { return };
+    let _ = cb(app, value);
+    if let Some(c) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {
+        c.on_change = Some(cb);
+    }
+}
+
+pub(crate) fn call_on_focus(app: &mut AppState, target: usize) {    let Some(cb) = take_focus(app, target) else { return };
     cb(app, target);
     // возвращаем коллбек на место
     if let Some(code) = app.elements.get_mut(target).and_then(|e| e.code.as_mut()) {

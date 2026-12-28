@@ -4,6 +4,7 @@ use crate::layout::{content_inset, inner_width};
 use crate::render::Renderer;
 use crate::style::Position;
 use crate::text::{caret_cell, caret_pos, caret_step, col_of};
+use super::callbacks::call_on_change;
 use super::Event;
 
 struct Selection<'a> {
@@ -180,6 +181,7 @@ pub fn delete_selection(app: &mut AppState) -> bool {
     if el != eh || a == b { return false }
     if !matches!(&app.elements[el].data, ElementData::InputData { .. }) { return false }
     let (start, end) = (a.min(b) as usize, a.max(b) as usize);
+    let mut deleted = false;
     if let ElementData::InputData { value, caret, .. } = &mut app.elements[el].data {
         let mut chars: Vec<char> = value.chars().collect();
         let end = end.min(chars.len());
@@ -187,10 +189,18 @@ pub fn delete_selection(app: &mut AppState) -> bool {
         chars.drain(start..end);
         *value = chars.into_iter().collect();
         *caret = start;
+        deleted = true;
     }
     app.anchor = None;
     app.head = None;
-    true
+    if deleted {
+        let value = match &app.elements[el].data {
+            ElementData::InputData { value, .. } => value.clone(),
+            _ => String::new(),
+        };
+        call_on_change(app, el, value);
+    }
+    deleted
 }
 
 const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";

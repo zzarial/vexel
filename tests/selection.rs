@@ -1,3 +1,6 @@
+use std::cell::Cell;
+use std::rc::Rc;
+
 use vexel::events::delete_selection;
 use vexel::render::Renderer;
 use vexel::{AppState, Element, ElementData, Event, InputExpansion, Style};
@@ -10,6 +13,22 @@ fn input_app(value: &str) -> (AppState, usize) {
         *v = value.to_string();
     }
     (app, idx)
+}
+
+#[test]
+fn delete_selection_fires_on_change() {
+    let (mut app, idx) = input_app("abcdef");
+    let changes = Rc::new(Cell::new(0u32));
+    let flag = changes.clone();
+    if let Some(code) = app.elements[idx].code.as_mut() {
+        code.on_change = Some(Box::new(move |_, _| { flag.set(flag.get() + 1); false }));
+    }
+    app.anchor = Some((idx, 1));
+    app.head = Some((idx, 4));
+    assert!(delete_selection(&mut app));
+    assert_eq!(changes.get(), 1);
+    let ElementData::InputData { value, .. } = &app.elements[idx].data else { panic!() };
+    assert_eq!(value, "aef");
 }
 
 #[test]

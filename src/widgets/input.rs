@@ -1,6 +1,6 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion};
-use crate::events::Event;
+use crate::events::{Event, call_on_change};
 use crate::layout::inner_width;
 use crate::style::Style;
 use crate::text::{caret_cell, caret_step, hard_rows};
@@ -40,13 +40,7 @@ impl Element {
                         ElementData::InputData { value, .. } => value.clone(),
                         _ => String::new(),
                     };
-                    let Some(cb) = app.elements.get_mut(index)
-                        .and_then(|e| e.code.as_mut())
-                        .and_then(|c| c.on_change.take()) else { return true };
-                    let _ = cb(app, value);
-                    if let Some(c) = app.elements.get_mut(index).and_then(|e| e.code.as_mut()) {
-                        c.on_change = Some(cb);
-                    }
+                    call_on_change(app, index, value);
                 }
                 true
             })),

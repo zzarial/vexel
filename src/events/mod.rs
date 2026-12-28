@@ -11,7 +11,7 @@ mod scroll;
 mod selection;
 
 pub use callbacks::tick;
-pub(crate) use callbacks::call_on_select;
+pub(crate) use callbacks::{call_on_change, call_on_select};
 pub use mouse::close_overlay;
 pub use selection::{copy_to_clipboard, delete_selection};
 
