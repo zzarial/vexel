@@ -1,6 +1,7 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementData, TextSpan};
 use crate::layout::{content_inset, Geometry, Placement, Rect};
+use crate::text::{caret_cell, char_width, col_of, str_width};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
 
@@ -26,9 +27,15 @@ impl Surface<'_> {
     fn set(&mut self, x: u16, y: u16, cell: Cell) {
         let x = self.area.x.saturating_add(x);
         let y = self.area.y + i64::from(y);
-        if let Ok(y) = u16::try_from(y)
-            && self.visible.contains(x, y)
-        {
+        let Ok(y) = u16::try_from(y) else { return };
+        // широкий чар занимает две колонки: обе должны лежать в видимой области
+        if char_width(cell.ch) == 2 {
+            if self.visible.contains(x, y) && self.visible.contains(x.saturating_add(1), y) {
+                self.buffer.set(x, y, cell);
+            }
+            return;
+        }
+        if self.visible.contains(x, y) {
             self.buffer.set(x, y, cell);
         }
     }
@@ -102,11 +109,15 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, spans: &[Te
     let visible = buf.visible_rows(ty, r.h.saturating_sub(inset.saturating_mul(2)));
     let mut spans = spans.iter().peekable();
     for (y, row) in visible.clone().zip(crate::text::rows(text, width).skip(visible.start.into())) {
-        for (col, ch) in row.text.chars().enumerate() {
-            let pos = row.start + col;
+        let mut col = 0usize;
+        for (index, ch) in row.text.chars().enumerate() {
+            let pos = row.start + index;
             while spans.peek().is_some_and(|span| span.range.end <= pos) {
                 spans.next();
             }
+            let cw = char_width(ch);
+            if cw == 0 { continue; } // нулевую ширину нечем рисовать: одна ячейка = один чар
+            if col + cw > width { continue; } // чар не влезает во внутреннюю ширину элемента
             let span = spans.peek().filter(|span| span.range.contains(&pos));
             let bg = if is_selected(pos, sel) {
                 theme.selection_bg
@@ -122,6 +133,7 @@ fn draw_text_common(buf: &mut Surface<'_>, el: &Element, text: &str, spans: &[Te
                 underline: underline || span.is_some_and(|span| span.style.underline()),
                 strike: span.is_some_and(|span| span.strike),
             });
+            col += cw;
         }
     }
 }
@@ -139,7 +151,7 @@ fn draw_pair(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme, label:
         return;
     }
 
-    let right_width = value.chars().count().min(width);
+    let right_width = str_width(value).min(width);
     let right_start = width - right_width;
     let left_width = if right_width == 0 { width } else { right_start.saturating_sub(1) };
     let cell = Cell {
@@ -152,11 +164,21 @@ fn draw_pair(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme, label:
     };
     let y = r.y + inset;
     let x = r.x + inset;
-    for (col, ch) in label.chars().take(left_width).enumerate() {
+    let mut col = 0usize;
+    for ch in label.chars() {
+        let cw = char_width(ch);
+        if cw == 0 { continue; }
+        if col + cw > left_width { break; }
         buf.set(x + col as u16, y, Cell { ch, ..cell });
+        col += cw;
     }
-    for (col, ch) in value.chars().take(right_width).enumerate() {
-        buf.set(x + (right_start + col) as u16, y, Cell { ch, ..cell });
+    let mut col = right_start;
+    for ch in value.chars() {
+        let cw = char_width(ch);
+        if cw == 0 { continue; }
+        if col + cw > width { break; }
+        buf.set(x + col as u16, y, Cell { ch, ..cell });
+        col += cw;
     }
 }
 
@@ -181,10 +203,13 @@ fn draw_list(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
         }
         // текст: паддинг 1 колонка от края полосы, обрезка по ширине
         let prefix = if is_sel { "▪ " } else { "  " };
-        for (n, ch) in format!("{prefix}{item}").chars().enumerate() {
-            let col = n as u16 + 1;
-            if col >= r.w.saturating_sub(1) { break; }
+        let mut col = 1u16;
+        for ch in prefix.chars().chain(item.chars()) {
+            let cw = char_width(ch);
+            if cw == 0 { continue; }
+            if col.saturating_add(cw as u16) > r.w.saturating_sub(1) { break; }
             buf.set(r.x.saturating_add(col), y, Cell { ch, fg, bg: Some(row_bg), bold, italic, underline, strike: false });
+            col += cw as u16;
         }
     }
 }
@@ -202,11 +227,16 @@ fn draw_button(buf: &mut Surface<'_>, el: &Element, r: Rect, theme: &Theme) {
     let bold = el.style.text_style.bold();
     let italic = el.style.text_style.italic();
     let underline = el.style.text_style.underline();
-    let len = label.chars().count() as u16;
+    let len = str_width(label) as u16;
     let tx = r.x.saturating_add(inset).saturating_add(iw.saturating_sub(len) / 2);
     let ty = r.y.saturating_add(inset).saturating_add(ih / 2);
-    for (i, ch) in label.chars().take(iw as usize).enumerate() {
-        buf.set(tx.saturating_add(i as u16), ty, Cell { ch, fg: el.style.color, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline, strike: false });
+    let mut col = 0u16;
+    for ch in label.chars() {
+        let cw = char_width(ch) as u16;
+        if cw == 0 { continue; }
+        if col + cw > iw { break; }
+        buf.set(tx.saturating_add(col), ty, Cell { ch, fg: el.style.color, bg: Some(bg_fallback(el.style.background, theme)), bold, italic, underline, strike: false });
+        col += cw;
     }
 }
 
@@ -234,21 +264,24 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
 
         let sel = app.sel_range(el.index);
         let line_len = iw as usize;
-        let rows = ih as usize; // сколько строк влезает внутри
         let (tx, ty) = (r.x.saturating_add(inset), r.y.saturating_add(inset));
         let visible = buf.visible_rows(ty, ih);
-        let start = usize::from(visible.start) * line_len;
-        let count = visible.len() * line_len;
-        for (pos, ch) in text.chars().enumerate().skip(start).take(count) {
-            let row = pos / line_len;
-            let col = pos % line_len;
-            // фон ячейки: выделение > юзерский фон > тема
-            let bg = if is_selected(pos, sel) {
-                theme.selection_bg
-            } else {
-                bg_fallback(el.style.background, theme)
-            };
-            buf.set(tx.saturating_add(col as u16), ty.saturating_add(row as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline, strike: false });
+        let lines: Vec<_> = crate::text::hard_rows(text, line_len).collect();
+        for (y, row) in visible.clone().zip(lines.iter().skip(usize::from(visible.start))) {
+            let mut col = 0usize;
+            for (index, ch) in row.text.chars().enumerate() {
+                let cw = char_width(ch);
+                if cw == 0 { continue; }
+                if col + cw > line_len { continue; } // чар не влезает: узкий сосед после него может влезть
+                let pos = row.start + index;
+                let bg = if is_selected(pos, sel) {
+                    theme.selection_bg
+                } else {
+                    bg_fallback(el.style.background, theme)
+                };
+                buf.set(tx.saturating_add(col as u16), ty.saturating_add(y as u16), Cell { ch, fg, bg: Some(bg), bold, italic, underline, strike: false });
+                col += cw;
+            }
         }
 
         // каретка: инверсия ячейки под курсором (фон = цвет текста, символ = цвет
@@ -256,13 +289,29 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
         // рендер пересобирает буфер целиком
         if *caret_mode != CaretMode::Hidden && app.focused == el.index {
             let c = (*caret).min(text.chars().count());
-            let (row, col) = (c / line_len, c % line_len);
-            if row < rows {
+            let (mut row, mut col) = caret_cell(&lines, c);
+            let mut caret_ch = text.chars().nth(c).unwrap_or(' '); // за концом — блок-пробел
+            if caret_ch == '\n' {
+                // каретка перед переносом: блок-пробел в конце предыдущего ряда
+                if row > 0 {
+                    row -= 1;
+                    col = col_of(lines[row].text, lines[row].len);
+                }
+                caret_ch = ' ';
+            }
+            // за концом полного ряда: инвертируем последний символ ряда целиком,
+            // блок-пробел попал бы в его правую половину и стёр символ
+            if col >= line_len {
+                let last = &lines[row];
+                caret_ch = last.text.chars().next_back().unwrap_or(' ');
+                col = col_of(last.text, last.len.saturating_sub(1)).min(line_len - 1);
+            }
+            if row < ih as usize && col + char_width(caret_ch) <= line_len {
                 buf.set(
                     tx.saturating_add(col as u16),
                     ty.saturating_add(row as u16),
                     Cell {
-                        ch: text.chars().nth(c).unwrap_or(' '), // за концом — блок-пробел
+                        ch: caret_ch,
                         fg: bg_fallback(el.style.background, theme),
                         bg: Some(el.style.color),
                         bold, italic, underline,

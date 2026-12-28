@@ -142,3 +142,32 @@ fn caret_vertical_zero_line_len_is_false() {
     assert!(!d.input_caret_up(0));
     assert!(!d.input_caret_down(0));
 }
+
+#[test]
+fn caret_vertical_keeps_column_with_wide_chars() {
+    // "你好x" при ширине 4: ряд 0 = "你好" (4 колонки), ряд 1 = "x" (1 колонка)
+    let mut d = input_data("你好x", 2);
+    assert!(d.input_caret_down(4));
+    // ряд 1 уже колонки 2: зажимается его концом
+    assert_eq!(state(&d), ("你好x".to_string(), 3));
+}
+
+#[test]
+fn caret_vertical_round_trip_with_wide_chars() {
+    // "你好x" при ширине 4: ряд 0 = "你好" (4 колонки), ряд 1 = "x"
+    let mut d = input_data("你好x", 2); // каретка на границе рядов: колонка 0 ряда 1
+    assert!(d.input_caret_up(4));
+    assert_eq!(state(&d).1, 0);
+    assert!(d.input_caret_down(4));
+    assert_eq!(state(&d).1, 2);
+}
+
+#[test]
+fn caret_up_leaves_the_row_even_at_column_edge() {
+    // "abc你x" при ширине 4: ряды "abc" (3 колонки) и "你x".
+    // колонка 3 в ряде 0 не существует: без зажима Up давал конец ряда 0,
+    // что рендерится как колонка 0 ряда 1 — каретка оставалась на месте
+    let mut d = input_data("abc你x", 5);
+    assert!(d.input_caret_up(4));
+    assert_eq!(state(&d).1, 2);
+}

@@ -3,6 +3,7 @@ use crate::element::{Element, ElementData};
 use crate::layout::{content_inset, inner_width};
 use crate::render::Renderer;
 use crate::style::Position;
+use crate::text::{caret_cell, caret_pos, caret_step, col_of};
 use super::Event;
 
 struct Selection<'a> {
@@ -106,10 +107,16 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
     let row = (i64::from(y) - rect.y - i64::from(inset)).max(0) as usize;
     let line_len = rect.w.saturating_sub(inset.saturating_mul(2)) as usize;
     let len = el.data.selectable_len();
-    let pos = if let Some(text) = el.data.flowing_text() {
+    let pos = if matches!(el.data, ElementData::InputData { .. }) {
+        // инпут: жёсткая сетка, как у draw_input
+        let text = el_text(el).unwrap_or("");
+        let lines: Vec<_> = crate::text::hard_rows(text, line_len).collect();
+        let row = row.min(lines.len().saturating_sub(1));
+        caret_pos(&lines, row, usize::from(col)).min(len)
+    } else if let Some(text) = el.data.flowing_text() {
         crate::text::rows(text, line_len).nth(row).map_or(len, |line| line.position(col.into()))
     } else {
-        (row * line_len + usize::from(col)).min(len)
+        len
     };
     pos.min(usize::from(u16::MAX)) as u16
 }
@@ -130,9 +137,21 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
             if let Some(text) = app.elements[el].data.flowing_text() {
                 let lines: Vec<_> = crate::text::rows(text, l).collect();
                 let row = lines.partition_point(|line| line.start <= usize::from(pos)) - 1;
-                let column = usize::from(pos) - lines[row].start;
+                let column = col_of(lines[row].text, usize::from(pos) - lines[row].start);
                 let next = if event == Event::ShiftUp { row.saturating_sub(1) } else { (row + 1).min(lines.len() - 1) };
                 lines[next].position(column).min(usize::from(u16::MAX)) as u16
+            } else if let Some(text) = el_text(&app.elements[el]) {
+                // инпут: жёсткая сетка; на крайних рядах выделение тянется к краю текста
+                let lines: Vec<_> = crate::text::hard_rows(text, l).collect();
+                let (row, column) = caret_cell(&lines, usize::from(pos));
+                let new_pos = if event == Event::ShiftUp {
+                    if row == 0 { 0 } else { caret_step(&lines, row - 1, column) }
+                } else if row + 1 >= lines.len() {
+                    limit // последний ряд: caret_step уехал бы назад по той же строке
+                } else {
+                    caret_step(&lines, row + 1, column)
+                };
+                new_pos.min(usize::from(u16::MAX)) as u16
             } else if event == Event::ShiftUp {
                 pos.saturating_sub(l as u16)
             } else {
@@ -149,7 +168,6 @@ pub(crate) fn shift_move(app: &mut AppState, event: Event) {
     }
 }
 
-// Ctrl+C: копировать текущее выделение (как MouseUp, но без клика)
 pub(crate) fn copy_selection(app: &mut AppState) {
     if let Some(text) = selection_text(app) {
         copy_to_clipboard(&text);
@@ -192,7 +210,6 @@ fn b64(data: &[u8]) -> String {
     out
 }
 
-// положить текст в буфер
 pub fn copy_to_clipboard(text: &str) {
     use std::io::Write;
     let seq = format!("\x1b]52;c;{}\x1b\\", b64(text.as_bytes()));

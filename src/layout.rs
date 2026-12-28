@@ -338,7 +338,7 @@ fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
 
     let inset = content_inset(el);
     let text = if value.is_empty() { placeholder } else { value };
-    let text_len = text.chars().count() as u16;
+    let text_cols = crate::text::str_width(text) as u16;
 
     let base_w = match el.style.width {
         Some(w) => w.min(avail_w),
@@ -353,21 +353,21 @@ fn input_size(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
 
     match direction_expansion {
         InputExpansion::Down => {
-            let lines = text_len.div_ceil(inner_w).max(1);
+            let lines = crate::text::hard_rows(text, usize::from(inner_w)).count() as u16;
             let h = lines.saturating_add(inset.saturating_mul(2));
             let h = h.min(*max_height as u16).max(base_h);
             (base_w, h)
         }
         InputExpansion::Right => {
-            let w = text_len.saturating_add(inset.saturating_mul(2));
+            let w = text_cols.saturating_add(inset.saturating_mul(2));
             let w = w.min(*max_width as u16).max(base_w).min(avail_w);
             (w, base_h)
         }
         InputExpansion::RightDown => {
-            let w = text_len.saturating_add(inset.saturating_mul(2));
+            let w = text_cols.saturating_add(inset.saturating_mul(2));
             let w = w.min(*max_width as u16).max(base_w).min(avail_w);
             let inner_w_new = w.saturating_sub(inset.saturating_mul(2)).max(1);
-            let lines = text_len.div_ceil(inner_w_new).max(1);
+            let lines = crate::text::hard_rows(text, usize::from(inner_w_new)).count() as u16;
             let h = lines.saturating_add(inset.saturating_mul(2));
             let h = h.min(*max_height as u16).max(base_h);
             (w, h)

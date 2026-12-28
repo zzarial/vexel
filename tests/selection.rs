@@ -1,5 +1,6 @@
 use vexel::events::delete_selection;
-use vexel::{AppState, Element, ElementData, InputExpansion, Style};
+use vexel::render::Renderer;
+use vexel::{AppState, Element, ElementData, Event, InputExpansion, Style};
 
 fn input_app(value: &str) -> (AppState, usize) {
     let mut app = AppState::new();
@@ -9,6 +10,18 @@ fn input_app(value: &str) -> (AppState, usize) {
         *v = value.to_string();
     }
     (app, idx)
+}
+
+#[test]
+fn shift_down_at_last_row_keeps_position() {
+    let (mut app, idx) = input_app("你好");
+    app.focused = idx;
+    app.anchor = Some((idx, 2));
+    app.head = Some((idx, 2));
+    let renderer = Renderer::new();
+    vexel::events::dispatch(Event::ShiftDown, &mut app, &renderer);
+    // ряд один: caret_step уехал бы с конца строки на последний символ
+    assert_eq!(app.head, Some((idx, 2)));
 }
 
 #[test]

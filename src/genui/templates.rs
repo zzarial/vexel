@@ -4,6 +4,7 @@ use crate::app::AppState;
 use crate::element::{Element, ElementCode, ElementData, FocusMode, InputExpansion};
 use crate::events::Event;
 use crate::style::{Align, Border, Color, NamedColor, Style, TextStyle};
+use crate::text::str_width;
 
 use super::component::{Component, ComponentData, GenEvent};
 use super::mount::BuildContext;
@@ -184,7 +185,7 @@ pub fn badge(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Stri
     let ComponentData::Badge { label } = &component.data else {
         return Err("badge: внутренняя ошибка шаблона".into());
     };
-    let width = label.chars().count().saturating_add(2).min(usize::from(u16::MAX)) as u16;
+    let width = str_width(label).saturating_add(2).min(usize::from(u16::MAX)) as u16;
     g.app.push_child(Element::label(&g.id_for(""), &format!(" {label} "), Style {
         width: Some(width),
         height: Some(1),
@@ -233,7 +234,7 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
     g.app.push_child(Element::container(&g.id_for(""), Style { margin: 1, ..Default::default() }));
     let root = g.app.cursor;
     let node_width = stages.iter().filter(|stage| stage.len() == 1)
-        .map(|stage| stage[0].chars().count().saturating_add(4))
+        .map(|stage| str_width(&stage[0]).saturating_add(4))
         .max().unwrap_or(0).min(usize::from(u16::MAX)) as u16;
     for (row, stage) in stages.iter().enumerate() {
         g.app.cursor = root;

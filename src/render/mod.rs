@@ -3,6 +3,8 @@ use crate::app::AppState;
 use crate::layout::{layout_frame, Geometry, Layout, Rect};
 use crate::style::{Color, NamedColor, Theme};
 
+use unicode_width::UnicodeWidthChar;
+
 use crossterm::{
     cursor::{MoveTo, Hide, Show},
     event::{DisableBracketedPaste, DisableMouseCapture, EnableBracketedPaste, EnableMouseCapture},
@@ -22,7 +24,7 @@ mod scroll_tests;
 
 pub use buffer::{diff, Buffer, Cell};
 
-use buffer::changed_cells;
+use buffer::{changed_cells, COVER};
 use draw::{draw_element, modal_font_available};
 
 // владеет бек буфером между кадрами
@@ -102,11 +104,15 @@ impl Renderer {
         let mut last_attrs = default_attrs;
         let mut next_cursor = None;
         for (x, y, cell) in changed_cells(&self.back, &self.front) {
+            if cell.ch == COVER { continue; } // правая половина широкого чара уже на экране
             if next_cursor != Some((x, y)) {
                 stdout.queue(MoveTo(x, y))?;
             }
-            // Продвижение на одну колонку гарантировано для печатного ASCII.
-            next_cursor = matches!(cell.ch, ' '..='~').then_some((x.saturating_add(1), y));
+            // печатные ASCII двигают курсор на колонку, широкие чары — на две
+            next_cursor = match cell.ch.width() {
+                Some(2) => Some((x.saturating_add(2), y)),
+                _ => matches!(cell.ch, ' '..='~').then_some((x.saturating_add(1), y)),
+            };
             let attrs = (cell.bold, cell.italic, cell.underline, cell.strike);
             if last_attrs != attrs {
                 if last_attrs != default_attrs {

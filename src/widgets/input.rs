@@ -3,6 +3,7 @@ use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, In
 use crate::events::Event;
 use crate::layout::inner_width;
 use crate::style::Style;
+use crate::text::{caret_cell, caret_step, hard_rows};
 
 impl Element {
     pub fn input(id: &str, placeholder: &str, expansion: InputExpansion, style: Style) -> Self {
@@ -92,22 +93,23 @@ impl ElementData {
     pub fn input_caret_up(&mut self, line_len: usize) -> bool {
         let ElementData::InputData { caret, value, .. } = self else { return false };
         if line_len == 0 { return false }
-        let len = value.chars().count();
-        if len < line_len { *caret = 0; }
-        if  *caret < line_len { return true }
-        *caret -= line_len;
+        let lines: Vec<_> = hard_rows(value, line_len).collect();
+        let (row, column) = caret_cell(&lines, *caret);
+        if row == 0 { return true; } // верхний ряд: съедаем без движения
+        *caret = caret_step(&lines, row - 1, column);
         true
     }
 
     pub fn input_caret_down(&mut self, line_len: usize) -> bool {
-        let ElementData::InputData { value, caret, .. } = self else { return false };
+        let ElementData::InputData { caret, value, .. } = self else { return false };
         if line_len == 0 { return false }
-        let len = value.chars().count();
-        if *caret + line_len >= len {
-            *caret = len;
+        let lines: Vec<_> = hard_rows(value, line_len).collect();
+        let (row, column) = caret_cell(&lines, *caret);
+        if row + 1 >= lines.len() {
+            *caret = value.chars().count(); // последний ряд: прыжок в конец
             return true;
         }
-        *caret += line_len;
+        *caret = caret_step(&lines, row + 1, column);
         true
     }
 
