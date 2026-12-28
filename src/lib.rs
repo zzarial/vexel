@@ -11,7 +11,7 @@ mod style;
 mod widgets;
 mod text;
 
-pub use app::{install_panic_hook, AppState};
+pub use app::{install_panic_hook, AppState, OverlayMode};
 pub use element::{
     clone_element, CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion,
     RichText, TextSpan,

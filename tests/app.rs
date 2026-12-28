@@ -1,4 +1,50 @@
-use vexel::{AppState, Element, Style};
+use std::cell::Cell;
+use std::rc::Rc;
+
+use vexel::events::dispatch;
+use vexel::render::Renderer;
+use vexel::{AppState, Element, ElementCode, Event, OverlayMode, Style};
+
+fn modal_app() -> (AppState, usize, Rc<Cell<u32>>, Rc<Cell<u32>>) {
+    let mut app = AppState::new();
+    let bg_hits = Rc::new(Cell::new(0u32));
+    let modal_hits = Rc::new(Cell::new(0u32));
+
+    let flag = bg_hits.clone();
+    let mut bg = Element::button("bg", "bg", Style::default());
+    bg.code = Some(ElementCode {
+        on_key: Some(Box::new(move |_, _| { flag.set(flag.get() + 1); false })),
+        ..Default::default()
+    });
+    app.push_child(bg);
+
+    let flag = modal_hits.clone();
+    app.push_sibling(Element::container("modal", Style::default()));
+    let modal = app.cursor;
+    app.push_child({
+        let mut btn = Element::button("modal_btn", "ok", Style::default());
+        btn.code = Some(ElementCode {
+            on_key: Some(Box::new(move |_, _| { flag.set(flag.get() + 1); false })),
+            ..Default::default()
+        });
+        btn
+    });
+    app.overlay = Some(modal);
+    (app, modal, bg_hits, modal_hits)
+}
+
+#[test]
+fn overlay_mode_blocks_keys_outside() {
+    let (mut app, _, bg_hits, modal_hits) = modal_app();
+    let renderer = Renderer::new();
+
+    dispatch(Event::Key('x'), &mut app, &renderer);
+    assert_eq!((bg_hits.get(), modal_hits.get()), (0, 1));
+
+    app.overlay_mode = OverlayMode { keys: true, ..Default::default() };
+    dispatch(Event::Key('x'), &mut app, &renderer);
+    assert_eq!((bg_hits.get(), modal_hits.get()), (1, 2));
+}
 
 #[test]
 fn sel_range_forward_and_backward_same() {

@@ -391,7 +391,7 @@ fn open_modal(app: &mut AppState) {
     if let Some(index) = app.find_id("modal") {
         app.set_subtree_visible(index, true);
         app.open_general(index); // пара (general, focused) в стек; focused = первый focusable = поиск
-        app.overlay = Some(index);// клик мимо модалки теперь её закрывает
+        app.overlay = Some(index);// блокирующая модалка: клик мимо замалчивается (OverlayMode)
         set_status(app, "modal: shown");
         return;
     }
@@ -507,7 +507,7 @@ fn open_modal(app: &mut AppState) {
         });
     }
 
-    // клик мимо модалки закрывает её: это делает dispatch, зная app.overlay
+    // блокирующая модалка: клик мимо замалчивается, Esc закрывает (dispatch знает app.overlay)
     app.overlay = Some(modal_index);
     app.open_general(modal_index);
     set_status(app, "modal: created");

@@ -16,12 +16,21 @@ pub struct AppState {
     pub focus_stack: Vec<(usize, usize)>, // стек пар (general, focused)
     pub theme: Theme,
     pub overlay: Option<usize>, // modal
+    pub overlay_mode: OverlayMode,
     pub dirty: bool,
     pub anchor: Option<(usize, u16)>,
     pub head: Option<(usize, u16)>,
     pub hover: Option<usize>,
     pub(crate) scroll_offsets: HashMap<usize, Cell<i64>>,
     pub class_styles: HashMap<String, Style>,
+}
+
+// что модалка пропускает наружу; всё false = блокирует всё вне себя
+#[derive(Clone, Copy, Default)]
+pub struct OverlayMode {
+    pub keys: bool,
+    pub mouse: bool,
+    pub scroll: bool,
 }
 
 impl AppState {
@@ -47,6 +56,7 @@ impl AppState {
             prev: root_index,
             theme: Theme::default(),
             overlay: None,
+            overlay_mode: OverlayMode::default(),
             dirty: true,
             anchor: None,
             head: None,

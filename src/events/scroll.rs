@@ -7,7 +7,7 @@ pub(super) fn scroll(app: &mut AppState, renderer: &Renderer, x: u16, y: u16, de
     };
     if app
         .overlay
-        .is_some_and(|overlay| !app.is_inside(index, overlay))
+        .is_some_and(|overlay| !app.overlay_mode.scroll && !app.is_inside(index, overlay))
     {
         return;
     }

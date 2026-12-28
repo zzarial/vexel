@@ -5,8 +5,13 @@ use super::Event;
 use super::callbacks::{bubble_focus, bubble_unfocus, call_on_click, call_on_focus, call_on_select, call_on_unfocus};
 use super::selection::{copy_to_clipboard, is_selectable, pos_in_element, same_selection_group, selection_text};
 
+fn gated(app: &AppState, target: usize) -> bool {
+    app.overlay.is_some_and(|o| !app.overlay_mode.mouse && !app.is_inside(target, o))
+}
+
 pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_event: Event) {
     let Some(target) = r.hit_test(x, y) else { return };
+    if gated(app, target) { return; }
     let element = &app.elements[target];
     if matches!(&element.data, ElementData::BoxData { .. }) {
         app.set_general(target);
@@ -41,6 +46,7 @@ pub(crate) fn mouse_down(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
 app.anchor = None;
 app.head = None;
 let Some(target) = r.hit_test(x, y) else { return };
+if gated(app, target) { return; }
 if !is_selectable(app, target) { return; }
 let pos = pos_in_element(app, r, target, x, y);
 app.anchor = Some((target, pos));
@@ -50,6 +56,7 @@ app.head = Some((target, pos));
 pub(crate) fn mouse_drag(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
 let Some((el, _)) = app.anchor else { return };
 let Some(target) = r.hit_test(x, y) else { return };
+if gated(app, target) { return; }
 if target != el && !same_selection_group(app, el, target) { return; }
 let pos = pos_in_element(app, r, target, x, y);
     app.head = Some((target, pos));
@@ -68,6 +75,7 @@ pub(crate) fn mouse_up(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
 
 pub(crate) fn hover(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
     if let Some(target) = r.hit_test(x, y) {
+        if gated(app, target) { return; }
         if app.hover != Some(target) {
             if let Some(old) = app.hover {
                 call_on_unfocus(app, old);

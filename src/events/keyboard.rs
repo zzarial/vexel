@@ -13,6 +13,10 @@ fn collect_children(app: &AppState, index: usize, out: &mut Vec<usize>) {
     }
 }
 
+fn admitted(app: &AppState, index: usize) -> bool {
+    app.overlay.is_none_or(|o| app.overlay_mode.keys || app.is_inside(index, o))
+}
+
 fn chain_general(app: &mut AppState, event: Event) -> bool {
     let general = app.general_focused;
     let mut order = Vec::new();
@@ -22,6 +26,7 @@ fn chain_general(app: &mut AppState, event: Event) -> bool {
         order.insert(0, idx);
     }
     for index in order {
+        if !admitted(app, index) { continue; }
         if call_on_key(app, index, event.clone()) {
             if app.general_focused == general {
                 app.focused = index;
@@ -47,7 +52,7 @@ fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
     for &child in &el.children {
         collect_tail(app, child, out);
     }
-    if el.focus_mode == FocusMode::Chain { out.push(index); }
+    if el.focus_mode == FocusMode::Chain && admitted(app, index) { out.push(index); }
 }
 
 pub(crate) fn cascade(app: &mut AppState, event: Event) -> bool {
@@ -60,6 +65,7 @@ pub(crate) fn cascade(app: &mut AppState, event: Event) -> bool {
     if call_on_key(app, 0, event.clone()) { return true; }
     if chain_general(app, event.clone()) { return true; }
     if app.focused != 0 && !app.is_inside(app.focused, app.general_focused)
+        && admitted(app, app.focused)
         && call_on_key(app, app.focused, event.clone()) { return true; }
     chain_tail(app, event)
 }
