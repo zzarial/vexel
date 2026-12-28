@@ -194,7 +194,6 @@ fn build(id: &str, kind: Kind, index: usize, registry: &Registry) -> Element {
         }
         Kind::Code(text) => {
             style.color = Color::Named(NamedColor::BrightWhite);
-            style.background = Some(Color::Named(NamedColor::Black));
             text
         }
         Kind::Widget(_) | Kind::Unclosed => unreachable!(),
