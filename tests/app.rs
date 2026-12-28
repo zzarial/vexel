@@ -3,7 +3,7 @@ use std::rc::Rc;
 
 use vexel::events::dispatch;
 use vexel::render::Renderer;
-use vexel::{AppState, Element, ElementCode, Event, OverlayMode, Style};
+use vexel::{AppState, Element, ElementCode, Event, InputExpansion, OverlayMode, Style};
 
 fn modal_app() -> (AppState, usize, Rc<Cell<u32>>, Rc<Cell<u32>>) {
     let mut app = AppState::new();
@@ -44,6 +44,24 @@ fn overlay_mode_blocks_keys_outside() {
     app.overlay_mode = OverlayMode { keys: true, ..Default::default() };
     dispatch(Event::Key('x'), &mut app, &renderer);
     assert_eq!((bg_hits.get(), modal_hits.get()), (1, 2));
+}
+
+#[test]
+fn unhandled_key_keeps_selection_handled_clears_it() {
+    let mut app = AppState::new();
+    app.push_child(Element::text("t", "abc", Style::default()));
+    app.anchor = Some((1, 0));
+    app.head = Some((1, 2));
+    let renderer = Renderer::new();
+
+    dispatch(Event::Tab, &mut app, &renderer);
+    assert_eq!((app.anchor, app.head), (Some((1, 0)), Some((1, 2))));
+
+    app.cursor = 0;
+    app.push_child(Element::input("in", "", InputExpansion::None, Style::default()));
+    app.focused = 2;
+    dispatch(Event::Key('x'), &mut app, &renderer);
+    assert_eq!((app.anchor, app.head), (None, None));
 }
 
 #[test]

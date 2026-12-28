@@ -56,16 +56,20 @@ fn collect_tail(app: &AppState, index: usize, out: &mut Vec<usize>) {
 }
 
 pub(crate) fn cascade(app: &mut AppState, event: Event) -> bool {
-    app.anchor = None;
-    app.head = None;
     // 1. root
     // 2. дети general
     // 3. focused
     // 4. все focus_mode=Chain
-    if call_on_key(app, 0, event.clone()) { return true; }
-    if chain_general(app, event.clone()) { return true; }
-    if app.focused != 0 && !app.is_inside(app.focused, app.general_focused)
-        && admitted(app, app.focused)
-        && call_on_key(app, app.focused, event.clone()) { return true; }
-    chain_tail(app, event)
+    let handled = call_on_key(app, 0, event.clone())
+        || chain_general(app, event.clone())
+        || (app.focused != 0
+            && !app.is_inside(app.focused, app.general_focused)
+            && admitted(app, app.focused)
+            && call_on_key(app, app.focused, event.clone()))
+        || chain_tail(app, event);
+    if handled {
+        app.anchor = None;
+        app.head = None;
+    }
+    handled
 }
