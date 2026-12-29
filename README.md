@@ -4,10 +4,12 @@ Vexel — библиотека на Rust для быстрого и гибког
 
 ## Quick start
 
-Запуск демонстрационного приложения из корня репозитория:
+Запуск примеров из корня репозитория.
 
 ```sh
-cargo run --example test
+cargo run --example test           # Базовые элементы Vexel
+cargo run --example markdown_test  # Поток Markdown
+cargo run --example genui_test     # Витрина GenUI
 ```
 
 В минимальном приложении достаточно создать `AppState`, добавить элементы интерфейса и вызвать `app.run()`.

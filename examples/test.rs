@@ -12,7 +12,6 @@ use std::cell::{Cell, RefCell};
 use std::io;
 
 use vexel::events::close_overlay;
-use vexel_genui::Registry;
 use vexel::{
     clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
     Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
@@ -22,11 +21,6 @@ use vexel::{
 mod icon_catalog;
 #[path = "test/styles.rs"]
 mod styles;
-
-#[path = "test/gen_widgets.rs"]
-mod gen_widgets;
-#[path = "test/markdown.rs"]
-mod markdown;
 
 use styles::button_style;
 
@@ -777,88 +771,6 @@ fn build_scroll(app: &mut AppState, parent: usize) {
     }
 }
 
-fn build_widget_gallery(app: &mut AppState) {
-    let mut registry = Registry::new();
-    registry.on_event(gen_widgets::update_dashboard);
-    for (id, title, columns, programs) in [
-        (
-            "gen_widgets",
-            "Виджеты",
-            4,
-            &[
-                gen_widgets::OVERVIEW,
-                gen_widgets::TODO,
-                gen_widgets::HELP,
-                gen_widgets::NOTICES,
-                gen_widgets::QUIZ,
-                gen_widgets::PANELS,
-            ][..],
-        ),
-        (
-            "gen_dashboard",
-            "Интерактивные графики",
-            4,
-            &[gen_widgets::DASHBOARD][..],
-        ),
-        (
-            "gen_charts",
-            "Статические графики",
-            3,
-            &[gen_widgets::CHARTS][..],
-        ),
-        (
-            "gen_diagrams",
-            "Схемы и расписание",
-            3,
-            &[gen_widgets::DIAGRAMS][..],
-        ),
-    ] {
-        app.cursor = 0;
-        let header_id = if id == "gen_widgets" {
-            "gen_widgets_hint".into()
-        } else {
-            format!("{id}.title")
-        };
-        app.push_child(Element::label(
-            &header_id,
-            title,
-            Style {
-                x: 1,
-                margin: 1,
-                height: Some(1),
-                color: Color::Named(NamedColor::Text),
-                text_style: TextStyle::Bold,
-                ..Default::default()
-            },
-        ));
-        app.push_sibling(Element::grid(id, columns, 28, Style::default()));
-        let parent = app.cursor;
-        for program in programs {
-            mount_gallery_widget(&registry, app, parent, program);
-        }
-    }
-    for (id, value) in [("cycles", "3"), ("interest", "10")] {
-        gen_widgets::update_dashboard(
-            app,
-            vexel_genui::GenEvent {
-                id: id.into(),
-                action: "change".into(),
-                value: Some(value.into()),
-            },
-        );
-    }
-}
-
-fn mount_gallery_widget(registry: &Registry, app: &mut AppState, parent: usize, program: &str) {
-    if let Err(errors) = registry.mount(app, parent, program) {
-        let error = &errors[0];
-        app.set_text(
-            "gen_widgets_hint",
-            &format!("Строка {} — {}", error.line, error.message),
-        );
-    }
-}
-
 // debug-бокс: живой снимок AppState. подписи статичные, значения обновляются
 // из on_tick контейнера — и только когда строка-сводка реально изменилась,
 // иначе каждый кадр помечал бы экран dirty без нужды
@@ -1038,8 +950,6 @@ fn main() -> io::Result<()> {
     build_themes(&mut app, dashboard);
     build_debug(&mut app, dashboard);
     build_scroll(&mut app, dashboard);
-    markdown::build(&mut app);
-    build_widget_gallery(&mut app);
 
     // hover-эффект боксов: рамка подсвечивается при наведении (on_focus),
     // гаснет при уходе (on_unfocus). боксы mode 2 — hover двигает фокус

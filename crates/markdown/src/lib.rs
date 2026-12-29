@@ -1,4 +1,4 @@
-//! Поток Markdown для одного контейнера сообщения. См. `examples/test/markdown.rs`.
+//! Поток Markdown для одного контейнера сообщения. См. `examples/markdown_test.rs`.
 mod inline;
 mod parser;
 mod syntax;

@@ -1,9 +1,9 @@
 use std::thread;
 use std::time::Duration;
 
+use vexel::{AppState, Border, Color, Element, ElementCode, NamedColor, Style, TextStyle};
 use vexel_genui::Registry;
 use vexel_markdown::MdStream;
-use vexel::{AppState, Border, Color, Element, ElementCode, NamedColor, Style, TextStyle};
 
 const MESSAGE: &str = r#"# Vexel в терминале
 
@@ -84,7 +84,7 @@ interface ToggleEvent {
 
 **Bash** · запускаем витрину.
 ```bash
-example=test
+example=markdown_test
 echo "Запуск Vexel"
 cargo run --example "$example"
 ```
@@ -105,7 +105,7 @@ cargo run --example "$example"
 [Устройство Vexel](docs/architecture.md) и <https://docs.rs/crossterm>.
 "#;
 
-pub(super) fn build(app: &mut AppState) {
+fn build(app: &mut AppState) {
     app.cursor = 0;
     app.push_child(Element::label(
         "md_title",
@@ -118,12 +118,23 @@ pub(super) fn build(app: &mut AppState) {
             ..Default::default()
         },
     ));
+    app.push_sibling(Element::label(
+        "md_status",
+        "",
+        Style {
+            height: Some(1),
+            color: Color::Named(NamedColor::Danger),
+            ..Default::default()
+        },
+    ));
     app.push_sibling(Element::container(
         "md_message",
         Style {
-            height: Some(36),
             padding: 1,
-            border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightCyan) }),
+            border: Some(Border {
+                width: 1,
+                color: Color::Named(NamedColor::BrightCyan),
+            }),
             ..Default::default()
         },
     ));
@@ -137,7 +148,10 @@ pub(super) fn build(app: &mut AppState) {
             inbox.drain(app, index, &registry);
             for group in errors.try_iter() {
                 for error in group {
-                    super::set_status(app, &format!("Строка {} — {}", error.line, error.message));
+                    app.set_text(
+                        "md_status",
+                        &format!("Строка {} — {}", error.line, error.message),
+                    );
                 }
             }
             false
@@ -155,4 +169,10 @@ pub(super) fn build(app: &mut AppState) {
             thread::sleep(Duration::from_millis(45));
         }
     });
+}
+
+fn main() -> std::io::Result<()> {
+    let mut app = AppState::new();
+    build(&mut app);
+    app.run()
 }
