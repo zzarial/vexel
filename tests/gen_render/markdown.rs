@@ -1,8 +1,8 @@
-use super::{Buffer, Renderer, screen_rows};
-use crate::events::dispatch;
-use crate::genui::Registry;
-use crate::markdown::MdStream;
-use crate::{AppState, Color, ElementData, Event, NamedColor, RichText};
+use super::{Renderer, screen_rows};
+use vexel::events::dispatch;
+use vexel_genui::Registry;
+use vexel_markdown::MdStream;
+use vexel::{AppState, Color, ElementData, Event, NamedColor, RichText, Theme};
 
 fn message(chunks: impl IntoIterator<Item = impl AsRef<str>>) -> AppState {
     let (mut stream, inbox, errors) = MdStream::new();
@@ -21,7 +21,6 @@ fn message(chunks: impl IntoIterator<Item = impl AsRef<str>>) -> AppState {
 
 fn frame(app: &AppState, width: u16, height: u16) -> Renderer {
     let mut renderer = Renderer::new();
-    renderer.front = Buffer::new(width, height);
     renderer.draw_frame(app, width, height);
     renderer
 }
@@ -69,18 +68,18 @@ fn every_character_boundary_renders_the_same_frame() {
         "```vex\ncard title=Виджет\ntext id=inside \"Тело\"\n```\nКонец"
     );
     let reference = message([source]);
-    let expected = frame(&reference, 40, 40).front;
+    let expected = frame(&reference, 40, 40).prepared_frame().cells.clone();
     let compare = |actual: AppState| {
         assert_eq!(actual.elements.len(), reference.elements.len());
         assert!(actual.find_id("inside").is_some());
-        assert!(frame(&actual, 40, 40).front.cells == expected.cells);
+        assert!(frame(&actual, 40, 40).prepared_frame().cells == expected);
     };
     for (offset, _) in source.char_indices() {
         compare(message([&source[..offset], &source[offset..]]));
     }
     compare(message(source.chars().map(|ch| ch.to_string())));
     let rows: Vec<_> =
-        expected.cells.chunks(40).map(|row| row.iter().map(|c| c.ch).collect::<String>()).collect();
+        expected.chunks(40).map(|row| row.iter().map(|c| c.ch).collect::<String>()).collect();
     for value in [
         "Заголовок",
         "│ Цитата",
@@ -162,26 +161,23 @@ fn scrolling_selection_and_inline_attributes_share_character_offsets() {
     dispatch(Event::MouseDrag { x: 3, y: 1 }, &mut app, &renderer);
     assert_eq!(app.sel_range(1), Some((8, 11)));
     renderer.draw_frame(&app, 5, 4);
-    let cells = &renderer.front.cells;
+    let cells = &renderer.prepared_frame().cells;
     assert!(cells[5].ch == 'д' && cells[5].bold && cells[5].strike);
     assert!(cells[7].bg == Some(app.theme.selection_bg));
     assert!(cells[8].bg != Some(app.theme.selection_bg));
     let wide = frame(&app, 32, 10);
     let text = rich(&app, 2);
     assert_eq!(text.text, "*код* тут");
-    assert!(wide.front.cells[64].fg == Color::Named(NamedColor::BrightYellow));
-    assert!(wide.front.cells[70].underline);
+    assert!(wide.prepared_frame().cells[64].fg == Color::Named(NamedColor::BrightYellow));
+    assert!(wide.prepared_frame().cells[70].underline);
 }
 
 #[test]
 fn palette_changes_recolor_existing_headings_and_cards() {
-    use super::super::to_ct;
-    use crossterm::style::Color as TerminalColor;
-
     let mut app = AppState::new();
     app.set_scrollable(0, true);
     let (mut stream, inbox, _) = MdStream::new();
-    for color in [NamedColor::BrightCyan, NamedColor::BrightBlack] {
+    for color in [NamedColor::BrightCyan, NamedColor::Outline] {
         app.theme.palette.insert(color, Color::Named(NamedColor::Green));
     }
     stream.feed("# Тема\n```vex\ncard id=c title=A\n```").unwrap();
@@ -190,11 +186,9 @@ fn palette_changes_recolor_existing_headings_and_cards() {
     let renderer = frame(&app, 25, 10);
     let top = renderer.rect_of(app.find_id("c").unwrap()).unwrap().y;
     for index in [0, usize::from(top) * 25] {
-        let color = renderer.front.cells[index].fg;
-        assert_eq!(to_ct(color, &app.theme), TerminalColor::DarkGreen);
-        let mut other = app.theme.clone();
-        other.palette.clear();
-        assert_ne!(to_ct(color, &other), TerminalColor::DarkGreen);
+        let Color::Named(color) = renderer.prepared_frame().cells[index].fg else { panic!() };
+        assert!(app.theme.color(color) == Color::Named(NamedColor::Green));
+        assert!(Theme::default().color(color) != Color::Named(NamedColor::Green));
     }
 }
 
@@ -230,8 +224,8 @@ fn syntax_colors_follow_character_positions_during_streaming() {
     stream.feed("st\nlet имя = \"текст //").unwrap();
     inbox.drain(&mut app, 0, &registry);
     let preview = frame(&app, 50, 5);
-    assert!(preview.front.cells[0].bold);
-    assert!(preview.front.cells[18].fg == Color::Named(NamedColor::BrightGreen));
+    assert!(preview.prepared_frame().cells[0].bold);
+    assert!(preview.prepared_frame().cells[18].fg == Color::Named(NamedColor::BrightGreen));
 
     stream.feed(" внутри\"; // снаружи\n/* let\n42 */\nlet n = 42;\n```").unwrap();
     stream.finish().unwrap();
@@ -240,7 +234,7 @@ fn syntax_colors_follow_character_positions_during_streaming() {
     let text = &rich(&app, 1).text;
     assert_eq!(text, "let имя = \"текст // внутри\"; // снаружи\n/* let\n42 */\nlet n = 42;");
     let rendered = frame(&app, 50, 5);
-    let cells = &rendered.front.cells;
+    let cells = &rendered.prepared_frame().cells;
     assert!(cells[0].fg == Color::Named(NamedColor::BrightMagenta));
     assert!(cells[18].fg == Color::Named(NamedColor::BrightGreen));
     for index in [29, 53, 100] {
@@ -268,6 +262,6 @@ fn code_fences_use_their_language_and_leave_unknown_code_literal() {
         let markdown = format!("```{tag}\n{source}\n```");
         let app = message(markdown.chars().map(|c| c.to_string()));
         assert_eq!(rich(&app, 1).text, source);
-        assert!(frame(&app, 40, 2).front.cells[0].fg == Color::Named(color), "{tag}");
+        assert!(frame(&app, 40, 2).prepared_frame().cells[0].fg == Color::Named(color), "{tag}");
     }
 }

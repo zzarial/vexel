@@ -2,6 +2,12 @@ use crate::app::AppState;
 use crate::events::Event;
 use crate::style::{Color, Style, TextStyle};
 use std::ops::Range;
+use std::rc::Rc;
+
+use crate::{layout::Rect, render::Cell};
+
+pub type Paint = Rc<dyn Fn(u16, u16, &mut dyn FnMut(u16, u16, Cell))>;
+pub type PointerCb = Rc<dyn Fn(Event, &mut AppState, Rect)>;
 
 pub struct Element {
     pub id: String,
@@ -39,6 +45,14 @@ impl Element {
     }
     pub fn label(id: &str, text: &str, style: Style) -> Self {
         Self::new(id, ElementData::LabelData(text.to_string()), style)
+    }
+    /// Paints cells using coordinates relative to the element's content area.
+    pub fn canvas(
+        id: &str,
+        style: Style,
+        paint: impl Fn(u16, u16, &mut dyn FnMut(u16, u16, Cell)) + 'static,
+    ) -> Self {
+        Self::new(id, ElementData::CanvasData(Rc::new(paint)), style)
     }
     pub fn pair(id: &str, label: &str, value: &str, style: Style) -> Self {
         Self::new(id, ElementData::PairData {
@@ -87,6 +101,7 @@ pub enum ElementData {
     TextData(String),
     RichTextData(RichText),
     LabelData(String),
+    CanvasData(Paint),
     PairData { label: String, value: String },
     ButtonData { label: String },
     InputData {
@@ -142,6 +157,8 @@ pub type ChangeCb = Box<dyn Fn(&mut AppState, String) -> bool>;  // on_change
 #[derive(Default)]
 pub struct ElementCode {
     pub on_click: Option<KeyCb>,
+    /// Receives clicks and drags with the element's full layout rectangle.
+    pub on_pointer: Option<PointerCb>,
     pub on_key: Option<KeyCb>,
     pub on_render: Option<RenderCb>,
     pub on_focus: Option<FocusCb>,

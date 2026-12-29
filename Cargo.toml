@@ -7,3 +7,10 @@ license = "Apache-2.0"
 [dependencies]
 crossterm = "0.29.0"
 unicode-width = "0.2"
+
+[workspace]
+members = ["crates/genui", "crates/markdown"]
+
+[dev-dependencies]
+vexel-genui = { path = "crates/genui" }
+vexel-markdown = { path = "crates/markdown" }

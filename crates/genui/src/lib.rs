@@ -1,11 +1,15 @@
 mod component;
+mod charts;
 mod mount;
+mod panels;
 mod parser;
 mod registry;
+mod slider;
 mod templates;
 
-pub use component::{Component, ComponentData, GenEvent};
+pub use charts::{Chart, Node, set_chart};
+pub use component::{Component, ComponentData, GenEvent, TextVariant};
 pub use mount::{BuildContext, mount};
 pub use parser::GenError;
 pub use registry::{Builder, EventHandler, Registry};
-pub(crate) use templates::checkbox_element;
+pub use templates::checkbox_element;

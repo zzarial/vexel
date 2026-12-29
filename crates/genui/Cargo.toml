@@ -1,0 +1,8 @@
+[package]
+name = "vexel-genui"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[dependencies]
+vexel = { path = "../..", version = "0.1.0" }

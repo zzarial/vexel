@@ -34,3 +34,23 @@ codepoint = "U+E118"
 
 [icons.box_br]
 codepoint = "U+E119"
+
+[icons.notice_ok]
+codepoint = "U+E11A"
+svg = "notice_ok.svg"
+
+[icons.notice_warn]
+codepoint = "U+E11B"
+svg = "notice_warn.svg"
+
+[icons.notice_error]
+codepoint = "U+E11C"
+svg = "notice_error.svg"
+
+[icons.graph_node]
+codepoint = "U+E11D"
+svg = "graph_node.svg"
+
+[icons.graph_decision]
+codepoint = "U+E11E"
+svg = "graph_decision.svg"

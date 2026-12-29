@@ -1,12 +1,11 @@
 use std::rc::Rc;
 
-use crate::app::AppState;
-use crate::element::{Element, ElementCode, ElementData, FocusMode, InputExpansion};
-use crate::events::Event;
-use crate::style::{Align, Border, Color, NamedColor, Style, TextStyle};
-use crate::text::str_width;
+use vexel::{
+    Align, AppState, Border, Color, Element, ElementCode, ElementData, Event, FocusMode,
+    InputExpansion, NamedColor, Rgb, Style, TextStyle, str_width,
+};
 
-use super::component::{Component, ComponentData, GenEvent};
+use super::component::{Component, ComponentData, GenEvent, TextVariant};
 use super::mount::BuildContext;
 
 const BAR_W: usize = 30;
@@ -28,11 +27,40 @@ pub fn card(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
 }
 
 pub fn text(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
-    let ComponentData::Text { text } = &component.data else {
+    let ComponentData::Text { text, variant, background } = &component.data else {
         return Err("text: внутренняя ошибка шаблона".into());
     };
-    g.app.push_child(Element::text(&g.id_for(""), text, Style::default()));
+    let mut style = match variant {
+        TextVariant::Body => body_style(),
+        TextVariant::Heading => Style { margin: 1, ..heading_style() },
+        TextVariant::Muted => muted_style(),
+    };
+    if let Some(background) = background {
+        style.background = text_background(background)?;
+    }
+    g.app.push_child(Element::text(&g.id_for(""), text, style));
     Ok(())
+}
+
+fn text_background(value: &str) -> Result<Option<Color>, String> {
+    use NamedColor::*;
+    let role = match value {
+        "none" => return Ok(None),
+        "surface" => Surface,
+        "accent" => Accent,
+        "success" => Success,
+        "warning" => Warning,
+        "danger" => Danger,
+        hex => {
+            if let Some(hex) = hex.strip_prefix('#').filter(|hex| hex.len() == 6 && hex.bytes().all(|byte| byte.is_ascii_hexdigit()))
+                && let Ok(rgb) = u32::from_str_radix(hex, 16)
+            {
+                return Ok(Some(Color::Rgb(Rgb { r: (rgb >> 16) as u8, g: (rgb >> 8) as u8, b: rgb as u8 })));
+            }
+            return Err("text.background: ожидаю none, surface, accent, success, warning, danger или #RRGGBB".into());
+        }
+    };
+    Ok(Some(Color::Named(role)))
 }
 
 pub fn stat(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
@@ -50,7 +78,7 @@ pub fn bar(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String
     };
     let filled = if *max == 0 { 0 } else { *value as usize * BAR_W / *max as usize };
     let line = format!("{label} {} {}", "█".repeat(filled.min(BAR_W)), "░".repeat(BAR_W - filled.min(BAR_W)));
-    g.app.push_child(Element::text(&g.id_for(""), &line, Style::default()));
+    g.app.push_child(Element::text(&g.id_for(""), &line, body_style()));
     Ok(())
 }
 
@@ -89,7 +117,7 @@ pub fn checkbox(g: &mut BuildContext<'_>, component: &Component) -> Result<(), S
     Ok(())
 }
 
-pub(crate) fn checkbox_element(
+pub fn checkbox_element(
     id: String,
     label: &str,
     checked: bool,
@@ -98,7 +126,7 @@ pub(crate) fn checkbox_element(
 ) -> Element {
     let mark = if checked { "[x]" } else { "[ ]" };
     // label не выделяется мышью, но кликабелен: focus_mode вручную
-    let mut el = Element::label(&id, &format!("{mark} {label}"), Style::default());
+    let mut el = Element::label(&id, &format!("{mark} {label}"), body_style());
     el.focus_mode = FocusMode::Click;
     let label = label.to_owned();
     el.code = Some(ElementCode {
@@ -133,7 +161,7 @@ pub fn input(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Stri
         &id,
         placeholder,
         InputExpansion::None,
-        Style { height: Some(1), margin: 1, ..Default::default() },
+        Style { height: Some(1), margin: 1, ..body_style() },
     );
     let code = input.code.as_mut().expect("input installs keyboard handlers");
     let edit = code.on_key.take().expect("input installs on_key");
@@ -164,7 +192,7 @@ pub fn pair(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     let ComponentData::Pair { label, value, total } = &component.data else {
         return Err("pair: внутренняя ошибка шаблона".into());
     };
-    let style = if *total { heading_style() } else { Style::default() };
+    let style = if *total { heading_style() } else { body_style() };
     g.app.push_child(Element::pair(&g.id_for(""), label, value, style));
     Ok(())
 }
@@ -175,7 +203,7 @@ pub fn divider(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
     }
     g.app.push_child(Element::label(&g.id_for(""), "", Style {
         height: Some(1),
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::Outline) }),
         ..Default::default()
     }));
     Ok(())
@@ -189,8 +217,8 @@ pub fn badge(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Stri
     g.app.push_child(Element::label(&g.id_for(""), &format!(" {label} "), Style {
         width: Some(width),
         height: Some(1),
-        background: Some(Color::Named(NamedColor::BrightBlack)),
-        color: Color::Named(NamedColor::BrightWhite),
+        background: Some(Color::Named(NamedColor::Surface)),
+        color: Color::Named(NamedColor::Text),
         ..Default::default()
     }));
     Ok(())
@@ -200,7 +228,7 @@ pub fn todo(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     let ComponentData::Todo { items } = &component.data else {
         return Err("todo: внутренняя ошибка шаблона".into());
     };
-    g.app.push_child(Element::container(&g.id_for(""), Style::default()));
+    g.app.push_child(Element::container(&g.id_for(""), body_style()));
     let done = items.iter().filter(|(_, checked)| *checked).count();
     g.app.push_child(Element::pair(
         &g.id_for("progress"), "Готово", &format!("{done} из {}", items.len()), muted_style(),
@@ -242,7 +270,7 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
             let id = g.id_for(&format!("arrow{row}"));
             let arrow = Element::label(&id, "↓", Style {
                 width: Some(1), height: Some(1), align: Align::Center,
-                color: Color::Named(NamedColor::Cyan), ..Default::default()
+                color: Color::Named(NamedColor::Accent), ..Default::default()
             });
             g.app.push_child(arrow);
             g.app.cursor = root;
@@ -250,7 +278,7 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
         let parallel = stage.len() > 1;
         if parallel {
             let columns = u16::try_from(stage.len()).unwrap_or(u16::MAX);
-            g.app.push_child(Element::grid(&g.id_for(&format!("stage{row}")), columns, 8, Style::default()));
+            g.app.push_child(Element::grid(&g.id_for(&format!("stage{row}")), columns, 8, body_style()));
         }
         let parent = g.app.cursor;
         for (column, label) in stage.iter().enumerate() {
@@ -262,8 +290,8 @@ pub fn diagram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), St
                 style.align = Align::Center;
             }
             if row + 1 == stages.len() {
-                style.background = Some(Color::Named(NamedColor::BrightBlack));
-                style.color = Color::Named(NamedColor::BrightWhite);
+                style.background = Some(Color::Named(NamedColor::Surface));
+                style.color = Color::Named(NamedColor::Text);
             }
             g.app.push_child(Element::label(&id, &format!(" {label} "), style));
         }
@@ -277,7 +305,7 @@ pub fn quiz(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     };
     let correct = *correct;
     let explanation = explanation.as_deref().map(Rc::<str>::from);
-    g.app.push_child(Element::container(&g.id_for(""), Style::default()));
+    g.app.push_child(Element::container(&g.id_for(""), body_style()));
     g.app.push_child(Element::label(&g.id_for("question"), question, Style {
         margin: 1,
         ..heading_style()
@@ -292,7 +320,7 @@ pub fn quiz(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
         option.code = Some(ElementCode {
             on_click: Some(Box::new(move |_, app| {
                 let passed = number == correct;
-                let accent = if passed { NamedColor::BrightGreen } else { NamedColor::BrightRed };
+                let accent = if passed { NamedColor::Success } else { NamedColor::Danger };
                 let color = Color::Named(accent);
                 for (index, element) in app.elements[first..feedback].iter_mut().enumerate() {
                     let selected = index == number;
@@ -332,10 +360,14 @@ pub fn quiz(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     Ok(())
 }
 
+pub(super) fn body_style() -> Style {
+    Style { color: Color::Named(NamedColor::Text), ..Style::default() }
+}
+
 fn choice_style() -> Style {
     Style {
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
-        ..Default::default()
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::Outline) }),
+        ..body_style()
     }
 }
 
@@ -343,39 +375,39 @@ fn card_style() -> Style {
     Style {
         padding: 1,
         margin: 1,
-        border: Some(Border { width: 1, color: Color::Named(NamedColor::BrightBlack) }),
-        ..Default::default()
+        border: Some(Border { width: 1, color: Color::Named(NamedColor::Outline) }),
+        ..body_style()
     }
 }
 
 fn heading_style() -> Style {
     Style {
         text_style: TextStyle::Bold,
-        color: Color::Named(NamedColor::White),
-        ..Default::default()
+        color: Color::Named(NamedColor::Text),
+        ..body_style()
     }
 }
 
 fn muted_style() -> Style {
     Style {
-        color: Color::Named(NamedColor::BrightBlack),
-        ..Default::default()
+        color: Color::Named(NamedColor::Muted),
+        ..body_style()
     }
 }
 
-fn button_style() -> Style {
+pub(super) fn button_style() -> Style {
     Style {
-        background: Some(Color::Named(NamedColor::Blue)),
-        color: Color::Named(NamedColor::Black),
+        background: Some(Color::Named(NamedColor::Accent)),
+        color: Color::Named(NamedColor::Text),
         margin: 1,
-        ..Default::default()
+        ..body_style()
     }
 }
 
 fn set_border(on: bool) -> impl Fn(&mut AppState, usize) -> bool {
     move |app, index| {
         if let Some(border) = &mut app.elements[index].style.border {
-            border.color = Color::Named(if on { NamedColor::White } else { NamedColor::BrightBlack });
+            border.color = Color::Named(if on { NamedColor::Accent } else { NamedColor::Outline });
         }
         true
     }

@@ -1,6 +1,6 @@
 // cargo run --example test
 //
-// Прокручиваемый экран с примерами элементов и составных виджетов.
+// Прокручиваемый экран с примерами базовых элементов Vexel.
 // Правила при пополнении:
 // 1. у каждого элемента уникальный id — ищем по id, а не по индексу,
 //    поэтому блоки можно переставлять местами
@@ -10,10 +10,9 @@
 
 use std::cell::{Cell, RefCell};
 use std::io;
-use std::time::{Duration, Instant};
 
 use vexel::events::close_overlay;
-use vexel::genui::Registry;
+use vexel_genui::Registry;
 use vexel::{
     clone_element, Align, AppState, Border, CaretMode, Color, Element, ElementCode, ElementData,
     Event, FocusMode, InputExpansion, NamedColor, Position, Rgb, Style, TextStyle,
@@ -23,10 +22,9 @@ use vexel::{
 mod icon_catalog;
 #[path = "test/styles.rs"]
 mod styles;
+
 #[path = "test/gen_widgets.rs"]
 mod gen_widgets;
-#[path = "test/gallery_templates.rs"]
-mod gallery_templates;
 #[path = "test/markdown.rs"]
 mod markdown;
 
@@ -780,38 +778,75 @@ fn build_scroll(app: &mut AppState, parent: usize) {
 }
 
 fn build_widget_gallery(app: &mut AppState) {
-    app.cursor = 0;
-    app.push_child(Element::label("gen_widgets_hint", "Виджеты", Style {
-        x: 1,
-        margin: 1,
-        height: Some(1),
-        text_style: TextStyle::Bold,
-        ..Default::default()
-    }));
-    app.push_sibling(Element::grid("gen_widgets", 4, 28, Style::default()));
-    let parent = app.cursor;
     let mut registry = Registry::new();
-    gallery_templates::register(&mut registry);
-    mount_gallery_widget(&registry, app, parent, gen_widgets::OVERVIEW);
-    let ready_at = Instant::now() + Duration::from_millis(350);
-    let mounted = Cell::new(false);
-    app.elements[parent].code = Some(ElementCode {
-        on_tick: Some(Box::new(move |app, _| {
-            if Instant::now() >= ready_at && !mounted.replace(true) {
-                for program in [
-                    gen_widgets::TODO,
-                    gen_widgets::HELP,
-                    gen_widgets::QUIZ,
-                    gen_widgets::NOTICES,
-                    gen_widgets::DIAGRAM,
-                ] {
-                    mount_gallery_widget(&registry, app, parent, program);
-                }
-            }
-            false
-        })),
-        ..Default::default()
-    });
+    registry.on_event(gen_widgets::update_dashboard);
+    for (id, title, columns, programs) in [
+        (
+            "gen_widgets",
+            "Виджеты",
+            4,
+            &[
+                gen_widgets::OVERVIEW,
+                gen_widgets::TODO,
+                gen_widgets::HELP,
+                gen_widgets::NOTICES,
+                gen_widgets::QUIZ,
+                gen_widgets::PANELS,
+            ][..],
+        ),
+        (
+            "gen_dashboard",
+            "Интерактивные графики",
+            4,
+            &[gen_widgets::DASHBOARD][..],
+        ),
+        (
+            "gen_charts",
+            "Статические графики",
+            3,
+            &[gen_widgets::CHARTS][..],
+        ),
+        (
+            "gen_diagrams",
+            "Схемы и расписание",
+            3,
+            &[gen_widgets::DIAGRAMS][..],
+        ),
+    ] {
+        app.cursor = 0;
+        let header_id = if id == "gen_widgets" {
+            "gen_widgets_hint".into()
+        } else {
+            format!("{id}.title")
+        };
+        app.push_child(Element::label(
+            &header_id,
+            title,
+            Style {
+                x: 1,
+                margin: 1,
+                height: Some(1),
+                color: Color::Named(NamedColor::Text),
+                text_style: TextStyle::Bold,
+                ..Default::default()
+            },
+        ));
+        app.push_sibling(Element::grid(id, columns, 28, Style::default()));
+        let parent = app.cursor;
+        for program in programs {
+            mount_gallery_widget(&registry, app, parent, program);
+        }
+    }
+    for (id, value) in [("cycles", "3"), ("interest", "10")] {
+        gen_widgets::update_dashboard(
+            app,
+            vexel_genui::GenEvent {
+                id: id.into(),
+                action: "change".into(),
+                value: Some(value.into()),
+            },
+        );
+    }
 }
 
 fn mount_gallery_widget(registry: &Registry, app: &mut AppState, parent: usize, program: &str) {

@@ -95,7 +95,14 @@ pub enum NamedColor {
     BrightMagenta,
     BrightCyan,
     BrightWhite,
-    Muted,//цвет placeholder
+    Text,
+    Muted,
+    Surface,
+    Outline,
+    Accent,
+    Success,
+    Warning,
+    Danger,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -151,7 +158,68 @@ impl Default for Theme {
 impl Theme {
     //NamedColor: юзерская палитра -> сам NamedColor как Color
     pub fn color(&self, c: NamedColor) -> Color {
-        *self.palette.get(&c).unwrap_or(&Color::Named(c))
+        use NamedColor::*;
+        if let Some(&color) = self.palette.get(&c) { return color; }
+        let background = self.base_rgb(self.background);
+        let light = is_light(background);
+        let fallback = match c {
+            Text | Muted => return self.ink_on(c, self.background),
+            Surface => return mix(background, ink(background), 18),
+            Outline => return mix(background, ink(background), 40),
+            Accent => (BrightCyan, Cyan),
+            Success => (BrightGreen, Green),
+            Warning => (BrightYellow, Yellow),
+            Danger => (BrightRed, Red),
+            _ => return Color::Named(c),
+        };
+        self.palette.get(&fallback.0).copied()
+            .unwrap_or(Color::Named(if light { fallback.1 } else { fallback.0 }))
+    }
+
+    pub(crate) fn ink_on(&self, role: NamedColor, background: Color) -> Color {
+        if let Some(&color) = self.palette.get(&role) { return color; }
+        let base = self.base_rgb(if background == self.background {
+            background
+        } else if let Color::Named(role @ (NamedColor::Surface | NamedColor::Outline
+            | NamedColor::Accent | NamedColor::Success | NamedColor::Warning | NamedColor::Danger)) = background {
+            self.color(role)
+        } else {
+            background
+        });
+        if role == NamedColor::Muted {
+            mix(base, ink(base), 65)
+        } else {
+            Color::Rgb(ink(base))
+        }
+    }
+
+    fn base_rgb(&self, color: Color) -> Rgb {
+        use NamedColor::*;
+        let color = match color {
+            Color::Named(n) => self.palette.get(&n).copied().unwrap_or(color),
+            _ => color,
+        };
+        let (r, g, b) = match color {
+            Color::Rgb(rgb) => return rgb,
+            Color::Named(Black) => (0, 0, 0),
+            Color::Named(Red) => (128, 0, 0),
+            Color::Named(Green) => (0, 128, 0),
+            Color::Named(Yellow) => (128, 128, 0),
+            Color::Named(Blue) => (0, 0, 128),
+            Color::Named(Magenta) => (128, 0, 128),
+            Color::Named(Cyan) => (0, 128, 128),
+            Color::Named(White) => (220, 220, 220),
+            Color::Named(BrightBlack) => (105, 105, 105),
+            Color::Named(BrightRed) => (255, 0, 0),
+            Color::Named(BrightGreen) => (0, 255, 0),
+            Color::Named(BrightYellow) => (255, 255, 0),
+            Color::Named(BrightBlue) => (60, 100, 255),
+            Color::Named(BrightMagenta) => (255, 0, 255),
+            Color::Named(BrightCyan) => (0, 255, 255),
+            Color::Named(BrightWhite) => (255, 255, 255),
+            Color::Named(_) => (0, 0, 0),
+        };
+        Rgb { r, g, b }
     }
 
     // приглушённая версия цвета
@@ -169,6 +237,25 @@ impl Theme {
             },
         }
     }
+}
+
+fn is_light(Rgb { r, g, b }: Rgb) -> bool {
+    let square = |channel| u32::from(channel) * u32::from(channel);
+    299 * square(r) + 587 * square(g) + 114 * square(b) >= 13_000_000
+}
+
+fn ink(background: Rgb) -> Rgb {
+    let c = if is_light(background) { 18 } else { 240 };
+    Rgb { r: c, g: c, b: c }
+}
+
+fn mix(background: Rgb, foreground: Rgb, amount: u16) -> Color {
+    let channel = |bg, fg| ((u16::from(bg) * (100 - amount) + u16::from(fg) * amount) / 100) as u8;
+    Color::Rgb(Rgb {
+        r: channel(background.r, foreground.r),
+        g: channel(background.g, foreground.g),
+        b: channel(background.b, foreground.b),
+    })
 }
 
 // среднее двух цветов покомпонентно

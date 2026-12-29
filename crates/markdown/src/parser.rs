@@ -1,6 +1,6 @@
 use super::inline;
 use super::syntax::Language;
-use crate::RichText;
+use vexel::RichText;
 
 pub(super) struct Block {
     pub line: usize,

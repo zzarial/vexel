@@ -1,3 +1,11 @@
+#[derive(Debug, Default)]
+pub enum TextVariant {
+    #[default]
+    Body,
+    Heading,
+    Muted,
+}
+
 #[derive(Debug)]
 pub struct Component {
     pub id: Option<String>,
@@ -12,7 +20,7 @@ pub enum ComponentData {
     Stat { title: String, value: String },
     Bar { label: String, value: u32, max: u32 },
     //components
-    Text { text: String },
+    Text { text: String, variant: TextVariant, background: Option<String> },
     Button { label: String, action: String },
     Checkbox { label: String, checked: bool },
     Input { placeholder: String },

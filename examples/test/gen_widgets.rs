@@ -22,11 +22,6 @@ todo items="Создать AppState|Добавить элементы|Настр
 ::end
 "#;
 
-pub(super) const DIAGRAM: &str = r#"::vexel
-card title="Кадр Vexel"
-diagram steps="Описание виджета|GenUI|AppState|Раскладка;Тема|Renderer|Buffer|Терминал"
-::end"#;
-
 pub(super) const NOTICES: &str = r#"::vexel
 card title="Проверки Vexel"
 notice kind=ok title="Сборка прошла" text="Примеры готовы к запуску."
@@ -37,7 +32,178 @@ notice kind=error title="Блок отклонён" text="В описании н
 pub(super) const HELP: &str = r#"::vexel
 card title="Как это устроено"
 faq mode=scroll questions="Что такое AppState?|Как работает diff?|Что задаёт Theme?" answers="В AppState хранится дерево элементов и состояние экрана.|Vexel сравнивает кадры и отправляет только изменения.|Тема задаёт фон, палитру и цвет выделения."
-
-card title="Части интерфейса"
-tabs labels="Тема|Макет|Кадр" pages="Theme задаёт цвета и фон.|Layout вычисляет размеры и координаты.|Buffer хранит символ и цвета каждой клетки."
 ::end"#;
+
+pub(super) const DASHBOARD: &str = r#"::vexel
+card title="Частота процессора"
+slider id=frequency label="Частота, МГц" min=40 max=240 value=240
+progress id=relative_frequency value=240 max=240
+stat id=relative_frequency_label title="Относительная частота" value="100.0%"
+
+card title="Пропускная способность"
+stat id=qspi_rate title="QSPI, 4 линии" value="20.0 МБ/с"
+progress id=qspi_bar value=40 max=80
+slider id=qspi label="Частота, МГц" min=1 max=80 value=40
+
+card title="Частота сигнала"
+line id=signal points="0,0|1,0"
+slider id=cycles label="Периодов" min=1 max=8 value=3
+
+card title="Сложный процент"
+stat id=balance title="Через семь лет" value="19 487 ₽"
+line id=investment points="0,10000|7,19487"
+slider id=interest label="Ставка, %" min=0 max=25 value=10
+::end"#;
+
+pub(super) const CHARTS: &str = r#"::vexel
+card title="Гистограмма"
+histogram values="1,3,6,10,14,12,8,4,1"
+
+card title="Диаграмма рассеяния"
+scatter points="0,2|1,4|2,1|3,5|4,3|5,7|6,6|7,11|8,9|9,12|10,10|11,14"
+
+card title="Бюджет по категориям"
+donut values="42,34,24"
+pair label="Грамматика" value="400"
+progress value=400 max=1000
+pair label="Свойства" value="1000"
+progress value=1000 max=1000
+pair label="Примеры" value="900"
+progress value=900 max=1000
+
+::end"#;
+
+pub(super) const DIAGRAMS: &str = r#"::vexel
+card title="Диаграмма Ганта"
+gantt tasks="Анализ,0,3|Код,2,6|Тесты,5,8|Релиз,8,10"
+
+card title="Блок-схема"
+flowchart nodes="start,45,0,Старт|ready,45,45,?Готово|retry,8,100,Повтор|done,82,100,Выход" edges="start,ready|ready,retry|ready,done"
+
+card title="Сетевая диаграмма"
+graph nodes="a,5,50,A|b,45,0,B|c,45,100,C|d,85,50,D" edges="a,b|a,c|b,d|c,d"
+::end"#;
+
+pub(super) const PANELS: &str = r#"::vexel
+card title="ESP32-S3"
+badge label="Микроконтроллер · 32 бита"
+pair label="Архитектура" value="Xtensa LX7"
+pair label="Ядра" value="2"
+pair label="Частота" value="240 МГц"
+pair label="SRAM" value="512 КБ"
+divider
+badge label="Wi-Fi · BLE · DMA"
+
+card title="Rust и Python"
+text variant=heading "Rust"
+text variant=muted "Нативный код и контроль памяти."
+text variant=heading "Python"
+text variant=muted "Быстрое прототипирование и обработка данных."
+
+card title="Установка Rust"
+tabs labels="Linux|macOS|Windows" pages="sudo pacman -S rustup|brew install rustup|winget install Rustlang.Rustup" copy=true
+::end"#;
+
+pub(super) fn update_dashboard(app: &mut vexel::AppState, event: vexel_genui::GenEvent) {
+    use vexel_genui::{Chart, set_chart};
+    if event.action != "change" {
+        return;
+    }
+    let Some(value) = event.value.and_then(|text| text.parse::<f64>().ok()) else {
+        return;
+    };
+    match event.id.as_str() {
+        "frequency" => {
+            let fraction = value / 240.0;
+            app.set_text(
+                "relative_frequency_label.value",
+                &format!("{:.1}%", fraction * 100.0),
+            );
+            set_chart(app, "relative_frequency", Chart::Progress(fraction));
+        }
+        "qspi" => {
+            app.set_text("qspi_rate.value", &format!("{:.1} МБ/с", value / 2.0));
+            set_chart(app, "qspi_bar", Chart::Progress(value / 80.0));
+        }
+        "cycles" => {
+            let points = (0..=128)
+                .map(|i| {
+                    let x = f64::from(i) / 128.0;
+                    (x, (x * value * std::f64::consts::TAU).sin())
+                })
+                .collect();
+            set_chart(app, "signal", Chart::Line(points));
+        }
+        "interest" => {
+            let points: Vec<_> = (0..=7)
+                .map(|year| (f64::from(year), 10000.0 * (1.0 + value / 100.0).powi(year)))
+                .collect();
+            app.set_text("balance.value", &format!("{:.0} ₽", points[7].1));
+            set_chart(app, "investment", Chart::Line(points));
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vexel::{AppState, render::Renderer};
+    use vexel_genui::{GenEvent, Registry};
+
+    #[test]
+    fn gallery_mounts_new_examples_and_updates_the_signal() {
+        let mut app = AppState::new();
+        app.set_scrollable(0, true);
+        let registry = Registry::new();
+        for program in [PANELS, DASHBOARD, CHARTS, DIAGRAMS] {
+            registry.mount(&mut app, 0, program).unwrap();
+        }
+        let mut renderer = Renderer::new();
+        let before = renderer.draw_frame(&app, 36, 160).cells.clone();
+        update_dashboard(
+            &mut app,
+            GenEvent {
+                id: "cycles".into(),
+                action: "change".into(),
+                value: Some("4".into()),
+            },
+        );
+        assert!(renderer.draw_frame(&app, 36, 160).cells != before);
+    }
+
+    #[test]
+    fn gallery_sections_reflow_without_repeating_cards() {
+        use std::collections::HashSet;
+        use vexel::{ElementData, layout::measure_tree};
+
+        let mut app = AppState::new();
+        app.set_scrollable(0, true);
+        crate::build_widget_gallery(&mut app);
+        let ids = [
+            "gen_widgets",
+            "gen_dashboard",
+            "gen_charts",
+            "gen_diagrams",
+        ];
+        let groups = ids.map(|id| app.find_id(id).unwrap());
+        let mut titles = HashSet::new();
+        for group in groups {
+            for &card in &app.elements[group].children {
+                let title = app.elements[card].children[0];
+                let ElementData::LabelData(title) = &app.elements[title].data else {
+                    panic!()
+                };
+                assert!(titles.insert(title.as_str()), "{title}");
+            }
+        }
+        assert!(!titles.contains("Загрузка процессора") && !titles.contains("Формат GenUI"));
+        for width in [32, 120] {
+            let rects = measure_tree(&app, width, 40);
+            for pair in groups.windows(2) {
+                let (previous, next) = (rects[pair[0]], rects[pair[1]]);
+                assert!(previous.y + previous.h < next.y);
+            }
+        }
+    }
+}

@@ -59,6 +59,20 @@ pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppS
     let r = Rect { x: 0, y: 0, w: placement.area.w, h: placement.area.h, index: el.index };
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
+        ElementData::CanvasData(paint) => {
+            draw_box_sized(buf, el, 0, 0, r.w, r.h, &app.theme);
+            let inset = content_inset(el);
+            let padding = inset.saturating_mul(2);
+            let (w, h) = (r.w.saturating_sub(padding), r.h.saturating_sub(padding));
+            if w != 0 && h != 0 {
+                paint(w, h, &mut |x, y, cell: Cell| {
+                    let width = char_width(cell.ch);
+                    if width != 0 && y < h && usize::from(x) + width <= usize::from(w) {
+                        buf.set(x + inset, y + inset, cell);
+                    }
+                });
+            }
+        }
         ElementData::PairData { label, value } => draw_pair(buf, el, r, &app.theme, label, value),
         ElementData::TextData(text) => draw_text_common(buf, el, text, &[], r, &app.theme, app.sel_range(el.index)),
         ElementData::RichTextData(text) => draw_text_common(buf, el, &text.text, &text.spans, r, &app.theme, app.sel_range(el.index)),

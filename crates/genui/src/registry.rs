@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::AppState;
+use vexel::AppState;
 
 use super::component::{Component, GenEvent};
 use super::mount::BuildContext;
@@ -33,6 +33,9 @@ impl Registry {
         r.insert("todo", templates::todo);
         r.insert("diagram", templates::diagram);
         r.insert("quiz", templates::quiz);
+        super::panels::register(&mut r);
+        super::charts::register(&mut r);
+        r.insert("slider", super::slider::build);
         r
     }
 
@@ -47,6 +50,10 @@ impl Registry {
     /// Вызывает обработчик приложения при действиях с добавленными виджетами.
     pub fn on_event(&mut self, handler: impl Fn(&mut AppState, GenEvent) + 'static) {
         self.on_event = Some(Rc::new(handler));
+    }
+
+    pub fn event_handler(&self) -> Option<&EventHandler> {
+        self.on_event.as_ref()
     }
 
     pub(super) fn get(&self, name: &str) -> Option<(Builder, bool)> {

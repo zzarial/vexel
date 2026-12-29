@@ -1,8 +1,8 @@
 use std::thread;
 use std::time::Duration;
 
-use vexel::genui::Registry;
-use vexel::markdown::MdStream;
+use vexel_genui::Registry;
+use vexel_markdown::MdStream;
 use vexel::{AppState, Border, Color, Element, ElementCode, NamedColor, Style, TextStyle};
 
 const MESSAGE: &str = r#"# Vexel в терминале

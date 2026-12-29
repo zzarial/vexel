@@ -44,31 +44,65 @@ pub(crate) fn do_click(app: &mut AppState, r: &Renderer, x: u16, y: u16, cb_even
         if call_on_select(app, target, row) { return; }
     }
     if mode != FocusMode::None {
+        pointer(app, r, target, cb_event.clone());
         call_on_click(app, target, cb_event);
     }
 }
 
+fn pointer(app: &mut AppState, r: &Renderer, target: usize, event: Event) {
+    let Some(cb) = app.elements.get(target).filter(|element| element.style.visible)
+        .and_then(|element| element.code.as_ref())
+        .and_then(|code| code.on_pointer.clone()) else {
+        return;
+    };
+    if let Some(area) = r.geometry_of(target) {
+        cb(event, app, area.rect(target));
+    }
+}
+
 pub(crate) fn mouse_down(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
-app.anchor = None;
-app.head = None;
-let Some(target) = r.hit_test(x, y) else { return };
-if gated(app, target) { return; }
-if !is_selectable(app, target) { return; }
-let pos = pos_in_element(app, r, target, x, y);
-app.anchor = Some((target, pos));
-app.head = Some((target, pos));
+    app.anchor = None;
+    app.head = None;
+    app.pointer_target = None;
+    let Some(target) = r.hit_test(x, y) else { return };
+    if gated(app, target) { return; }
+    let element = &app.elements[target];
+    if element.focus_mode != FocusMode::None
+        && element.code.as_ref().is_some_and(|code| code.on_pointer.is_some())
+    {
+        app.pointer_target = Some(target);
+        return;
+    }
+    if !is_selectable(app, target) { return; }
+    let pos = pos_in_element(app, r, target, x, y);
+    app.anchor = Some((target, pos));
+    app.head = Some((target, pos));
 }
 
 pub(crate) fn mouse_drag(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
-let Some((el, _)) = app.anchor else { return };
-let Some(target) = r.hit_test(x, y) else { return };
-if gated(app, target) { return; }
-if target != el && !same_selection_group(app, el, target) { return; }
-let pos = pos_in_element(app, r, target, x, y);
+    if let Some(target) = app.pointer_target {
+        if !gated(app, target) {
+            pointer(app, r, target, Event::MouseDrag { x, y });
+        }
+        return;
+    }
+    let Some((el, _)) = app.anchor else { return };
+    let Some(target) = r.hit_test(x, y) else { return };
+    if gated(app, target) { return; }
+    if target != el && !same_selection_group(app, el, target) { return; }
+    let pos = pos_in_element(app, r, target, x, y);
     app.head = Some((target, pos));
 }
 
 pub(crate) fn mouse_up(app: &mut AppState, r: &Renderer, x: u16, y: u16) {
+    if let Some(target) = app.pointer_target.take()
+        && r.hit_test(x, y) != Some(target)
+    {
+        if !gated(app, target) {
+            pointer(app, r, target, Event::MouseDrag { x, y });
+        }
+        return;
+    }
     mouse_drag(app, r, x, y);
     if let Some(text) = selection_text(app) {
         copy_to_clipboard(&text);

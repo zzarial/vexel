@@ -1,4 +1,4 @@
-use crate::{Color, NamedColor, RichText, TextSpan, TextStyle};
+use vexel::{Color, NamedColor, RichText, TextSpan, TextStyle};
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Format {

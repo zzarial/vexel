@@ -1,8 +1,6 @@
 pub mod events;
-pub mod genui;
 pub mod icons;
 pub mod layout;
-pub mod markdown;
 pub mod render;
 
 mod app;
@@ -14,9 +12,10 @@ mod text;
 pub use app::{install_panic_hook, AppState, OverlayMode};
 pub use element::{
     clone_element, CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion,
-    RichText, TextSpan,
+    Paint, PointerCb, RichText, TextSpan,
 };
 pub use events::Event;
+pub use text::str_width;
 pub use style::{
     Align, Border, Color, NamedColor, Palette, Position, Rgb, Style, TextStyle, Theme,
 };

@@ -1,4 +1,4 @@
-use crate::AppState;
+use vexel::AppState;
 
 use super::parser::{GenError, Record, parse};
 use super::registry::{EventHandler, Registry};
@@ -70,11 +70,13 @@ impl Registry {
                     Ok(())
                 });
                 if let Err(error) = result {
+                    for index in before..app.elements.len() {
+                        app.set_scrollable(index, false);
+                    }
                     app.elements.truncate(before);
                     for element in &mut app.elements {
                         element.children.retain(|&child| child < before);
                     }
-                    app.scroll_offsets.retain(|&index, _| index < before);
                     (app.cursor, app.prev, app.dirty) = (cursor, prev, dirty);
                     return Err(error);
                 }

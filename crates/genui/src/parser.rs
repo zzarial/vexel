@@ -1,4 +1,4 @@
-use super::component::{Component, ComponentData};
+use super::component::{Component, ComponentData, TextVariant};
 
 #[derive(Debug)]
 pub(super) enum Record {
@@ -75,7 +75,25 @@ fn parse_record(line: &str, line_no: usize) -> Result<Component, String> {
     }
     let data = match name.as_str() {
         "card" => ComponentData::Card { title: fields.take_str("title", "card")? },
-        "text" => ComponentData::Text { text: fields.take_str("text", "text")? },
+        "text" => {
+            let text = fields.take_str("text", "text")?;
+            let variant = if fields.has_key("variant") {
+                match fields.take_nonempty("variant", "text")?.as_str() {
+                    "body" => TextVariant::Body,
+                    "heading" => TextVariant::Heading,
+                    "muted" => TextVariant::Muted,
+                    _ => return Err("text.variant: ожидаю body, heading или muted".into()),
+                }
+            } else {
+                TextVariant::default()
+            };
+            let background = if fields.has_key("background") {
+                Some(fields.take_nonempty("background", "text")?)
+            } else {
+                None
+            };
+            ComponentData::Text { text, variant, background }
+        },
         "stat" => ComponentData::Stat {
             title: fields.take_str("title", "stat")?,
             value: fields.take_str("value", "stat")?,

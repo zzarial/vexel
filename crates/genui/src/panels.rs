@@ -1,24 +1,26 @@
 use std::{cell::Cell, rc::Rc};
-
-use vexel::genui::{BuildContext, Component, ComponentData, Registry};
 use vexel::{
     AppState, Border, Color, Element, ElementCode, ElementData, FocusMode, NamedColor, Style,
     TextStyle,
 };
+
+use super::templates::{body_style, button_style};
+use super::{BuildContext, Component, ComponentData, Registry};
 
 pub(super) fn register(registry: &mut Registry) {
     registry.insert("notice", notice);
     registry.insert("details", details);
     registry.insert("faq", faq);
     registry.insert("tabs", tabs);
+    registry.insert("choice", choice);
 }
 
 fn notice(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
     let [kind, title, text] = fields(component, ["kind", "title", "text"])?;
     let (mark, color) = match kind {
-        "ok" => ("+", NamedColor::BrightGreen),
-        "warn" => ("!", NamedColor::BrightYellow),
-        "error" => ("×", NamedColor::BrightRed),
+        "ok" => ("+", NamedColor::Success),
+        "warn" => ("!", NamedColor::Warning),
+        "error" => ("×", NamedColor::Danger),
         _ => return Err("notice.kind: ожидаю ok, warn или error".into()),
     };
     let color = Color::Named(color);
@@ -39,7 +41,7 @@ fn notice(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String>
         },
     ));
     g.app
-        .push_sibling(Element::label(&g.id_for("body"), text, Style::default()));
+        .push_sibling(Element::label(&g.id_for("body"), text, body_style()));
     Ok(())
 }
 
@@ -97,7 +99,7 @@ fn push_details(app: &mut AppState, id: &str, title: &str, text: &str) {
         title,
         "+",
         Style {
-            color: Color::Named(NamedColor::Cyan),
+            color: Color::Named(NamedColor::Accent),
             text_style: TextStyle::Bold,
             ..Default::default()
         },
@@ -128,14 +130,34 @@ fn push_details(app: &mut AppState, id: &str, title: &str, text: &str) {
 }
 
 fn tabs(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
-    let [labels, pages] = fields(component, ["labels", "pages"])?;
+    pages(g, component, false)
+}
+
+fn choice(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
+    pages(g, component, true)
+}
+
+fn pages(g: &mut BuildContext<'_>, component: &Component, vertical: bool) -> Result<(), String> {
+    let (labels, pages, copy) = if vertical {
+        let [labels, pages] = fields(component, ["labels", "pages"])?;
+        (labels, pages, false)
+    } else {
+        let [labels, pages, copy] =
+            fields_with_optional(component, ["labels", "pages", "copy"], 2)?;
+        let copy = match copy {
+            "true" => true,
+            "" | "false" => false,
+            _ => return Err("tabs.copy: ожидаю true или false".into()),
+        };
+        (labels, pages, copy)
+    };
     let labels: Vec<_> = labels.split('|').map(str::trim).collect();
     let pages: Vec<_> = pages.split('|').map(str::trim).collect();
     if !(2..=4).contains(&labels.len())
         || labels.len() != pages.len()
         || labels.iter().chain(&pages).any(|item| item.is_empty())
     {
-        return Err("tabs: нужны 2–4 непустые пары подписей и страниц через |".into());
+        return Err("нужны 2–4 непустые пары подписей и страниц через |".into());
     }
 
     g.app.push_child(Element::container(
@@ -147,21 +169,33 @@ fn tabs(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
     ));
     g.app.push_child(Element::grid(
         &g.id_for("tabs"),
-        labels.len() as u16,
+        if vertical { 1 } else { labels.len() as u16 },
         6,
-        Style::default(),
+        body_style(),
     ));
     let tab_row = g.app.cursor;
     let first = g.app.elements.len();
     let body = g.id_for("body");
     let active = Rc::new(Cell::new(0));
-    for (index, (label, page)) in labels.into_iter().zip(&pages).enumerate() {
+    let id = g.id_for("");
+    let format_label = move |label: &str, checked: bool| {
+        if vertical {
+            format!("{} {label}", if checked { '●' } else { '○' })
+        } else {
+            label.to_owned()
+        }
+    };
+    let labels: Rc<[_]> = labels.into_iter().map(str::to_owned).collect();
+    for (index, (label, page)) in labels.iter().zip(&pages).enumerate() {
         let active = Rc::clone(&active);
         let body = body.clone();
         let page = (*page).to_owned();
+        let labels = labels.clone();
+        let handler = g.on_event.clone();
+        let id = id.clone();
         let mut tab = Element::button(
             &g.id_for(&format!("tab{}", index + 1)),
-            label,
+            &format_label(label, index == 0),
             tab_style(index == 0),
         );
         tab.code = Some(ElementCode {
@@ -170,8 +204,27 @@ fn tabs(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
                 if before != index {
                     app.elements[first + before].style = tab_style(false);
                     app.elements[first + index].style = tab_style(true);
+                    if vertical {
+                        for (item, checked) in [(before, false), (index, true)] {
+                            if let ElementData::ButtonData { label } =
+                                &mut app.elements[first + item].data
+                            {
+                                *label = format_label(&labels[item], checked);
+                            }
+                        }
+                    }
                     app.set_text(&body, &page);
                     app.dirty = true;
+                    if let Some(handler) = &handler {
+                        handler(
+                            app,
+                            super::GenEvent {
+                                id: id.clone(),
+                                action: "select".into(),
+                                value: Some((index + 1).to_string()),
+                            },
+                        );
+                    }
                 }
                 true
             })),
@@ -189,25 +242,56 @@ fn tabs(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
             ..Default::default()
         },
     ));
+    if copy {
+        let mut button = Element::button(
+            &g.id_for("copy"),
+            "Копировать",
+            Style {
+                height: Some(1),
+                text_style: TextStyle::Bold,
+                ..button_style()
+            },
+        );
+        button.code = Some(ElementCode {
+            on_click: Some(Box::new(move |_, app| {
+                if let Some(index) = app.find_id(&body)
+                    && let ElementData::TextData(text) = &app.elements[index].data
+                {
+                    vexel::events::copy_to_clipboard(text);
+                }
+                true
+            })),
+            ..Default::default()
+        });
+        g.app.push_sibling(button);
+    }
     Ok(())
 }
 
 fn tab_style(active: bool) -> Style {
     Style {
         height: Some(1),
-        background: active.then_some(Color::Named(NamedColor::BrightBlack)),
+        background: active.then_some(Color::Named(NamedColor::Surface)),
         text_style: if active {
             TextStyle::BoldUnderline
         } else {
             TextStyle::Normal
         },
-        ..Default::default()
+        ..body_style()
     }
 }
 
-fn fields<'a, const N: usize>(
+pub(super) fn fields<'a, const N: usize>(
     component: &'a Component,
     names: [&str; N],
+) -> Result<[&'a str; N], String> {
+    fields_with_optional(component, names, N)
+}
+
+fn fields_with_optional<'a, const N: usize>(
+    component: &'a Component,
+    names: [&str; N],
+    required: usize,
 ) -> Result<[&'a str; N], String> {
     let ComponentData::Custom {
         name,
@@ -227,7 +311,7 @@ fn fields<'a, const N: usize>(
         }
         values[i] = value.trim();
     }
-    if let Some(i) = values.iter().position(|value| value.is_empty()) {
+    if let Some(i) = values[..required].iter().position(|value| value.is_empty()) {
         return Err(format!("{name}: нет параметра {}", names[i]));
     }
     Ok(values)
@@ -240,8 +324,7 @@ mod tests {
 
     #[test]
     fn faq_mode_controls_whether_the_card_grows() {
-        let mut registry = Registry::new();
-        register(&mut registry);
+        let registry = Registry::new();
         for mode in ["scroll", "expand"] {
             let mut app = AppState::new();
             app.set_scrollable(0, true);

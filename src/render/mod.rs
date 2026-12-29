@@ -16,8 +16,8 @@ use crossterm::{
 mod buffer;
 mod draw;
 #[cfg(test)]
-#[path = "../../tests/gen_render/mod.rs"]
-mod gen_tests;
+#[path = "../../tests/render_core/mod.rs"]
+mod core_tests;
 #[cfg(test)]
 #[path = "../../tests/scroll/mod.rs"]
 mod scroll_tests;
@@ -98,7 +98,7 @@ impl Renderer {
 
         //2 сравнение буферов, в stdout уезжает только разница
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
-        let mut last_fg: Option<Color> = None;
+        let mut last_fg = None;
         let mut last_bg: Option<Option<Color>> = None;
         let default_attrs = (false, false, false, false);
         let mut last_attrs = default_attrs;
@@ -126,9 +126,15 @@ impl Renderer {
                 if cell.strike { stdout.queue(SetAttribute(Attribute::CrossedOut))?; }
                 last_attrs = attrs;
             }
-            if last_fg != Some(cell.fg) {
-                stdout.queue(SetForegroundColor(to_ct(cell.fg, theme)))?;
-                last_fg = Some(cell.fg);
+            let fg = match cell.fg {
+                Color::Named(role @ (NamedColor::Text | NamedColor::Muted)) => {
+                    to_terminal(theme.ink_on(role, cell.bg.unwrap_or(theme.background)))
+                }
+                color => to_ct(color, theme),
+            };
+            if last_fg != Some(fg) {
+                stdout.queue(SetForegroundColor(fg))?;
+                last_fg = Some(fg);
             }
             // без фона в терминале останется фон предыдущей ячейки, поэтому None = Reset
             if last_bg != Some(cell.bg) {
@@ -171,7 +177,11 @@ impl Renderer {
         self.layout.placements.get(index).map_or(0, |placement| placement.max_scroll)
     }
 
-    fn draw_frame(&mut self, app: &AppState, w: u16, h: u16) {
+    /// Paints a frame in memory and updates layout for hit testing.
+    pub fn draw_frame(&mut self, app: &AppState, w: u16, h: u16) -> &Buffer {
+        if self.front.width != w || self.front.height != h {
+            self.front = Buffer::new(w, h);
+        }
         self.front.cells.fill(Cell { bg: Some(app.theme.background), ..Default::default() });
         self.layout = layout_frame(app, w, h);
         for (&index, offset) in &app.scroll_offsets {
@@ -180,6 +190,12 @@ impl Renderer {
         for &index in &self.layout.paint_order {
             draw_element(&mut self.front, self.layout.placements[index], app, &app.elements[index], self.modal_font);
         }
+        &self.front
+    }
+
+    /// Returns the buffer prepared by `draw_frame`, before any terminal buffer swap.
+    pub fn prepared_frame(&self) -> &Buffer {
+        &self.front
     }
 
     pub fn hit_test(&self, x: u16, y: u16) -> Option<usize> {
@@ -231,10 +247,13 @@ impl Drop for TerminalSession {
 
 //named через тему: юзерская палитра перекрывает дефолт. Rgb идёт как есть
 fn to_ct(c: Color, theme: &Theme) -> CTColor {
-    let c = match c {
+    to_terminal(match c {
         Color::Rgb(_) => c,
         Color::Named(n) => theme.color(n),
-    };
+    })
+}
+
+fn to_terminal(c: Color) -> CTColor {
     match c {
         Color::Rgb(rgb) => CTColor::Rgb { r: rgb.r, g: rgb.g, b: rgb.b },
         Color::Named(n) => match n {
@@ -254,7 +273,13 @@ fn to_ct(c: Color, theme: &Theme) -> CTColor {
             NamedColor::BrightMagenta => CTColor::Magenta,
             NamedColor::BrightCyan => CTColor::Cyan,
             NamedColor::BrightWhite => CTColor::White,
-            NamedColor::Muted => CTColor::Rgb { r: 0x4f, g: 0x5f, b: 0x76 },
+            NamedColor::Text => CTColor::Grey,
+            NamedColor::Muted | NamedColor::Outline => CTColor::DarkGrey,
+            NamedColor::Surface => CTColor::Black,
+            NamedColor::Accent => CTColor::Cyan,
+            NamedColor::Success => CTColor::Green,
+            NamedColor::Warning => CTColor::Yellow,
+            NamedColor::Danger => CTColor::Red,
         },
     }
 }

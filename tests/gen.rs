@@ -1,7 +1,7 @@
 use std::{cell::RefCell, rc::Rc};
 
 use vexel::events::dispatch;
-use vexel::genui::{BuildContext, Component, ComponentData, GenEvent, Registry, mount};
+use vexel_genui::{BuildContext, Component, ComponentData, GenEvent, Registry, mount};
 use vexel::render::Renderer;
 use vexel::{AppState, Element, ElementData, Event, Style};
 

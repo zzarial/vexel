@@ -21,6 +21,7 @@ pub struct AppState {
     pub anchor: Option<(usize, u16)>,
     pub head: Option<(usize, u16)>,
     pub hover: Option<usize>,
+    pub(crate) pointer_target: Option<usize>,
     pub(crate) scroll_offsets: HashMap<usize, Cell<i64>>,
     pub class_styles: HashMap<String, Style>,
 }
@@ -61,6 +62,7 @@ impl AppState {
             anchor: None,
             head: None,
             hover: None,
+            pointer_target: None,
             scroll_offsets: HashMap::new(),
             class_styles: HashMap::new(),
         }

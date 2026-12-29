@@ -13,6 +13,11 @@ pub const ICONS: IconPack = IconPack::new(
         Icon::new("box_top", "\u{e112}"),
         Icon::new("box_tr", "\u{e117}"),
         Icon::new("folder", "\u{e100}"),
+        Icon::new("graph_decision", "\u{e11e}"),
+        Icon::new("graph_node", "\u{e11d}"),
+        Icon::new("notice_error", "\u{e11c}"),
+        Icon::new("notice_ok", "\u{e11a}"),
+        Icon::new("notice_warn", "\u{e11b}"),
         Icon::new("settings", "\u{e101}"),
     ],
 )

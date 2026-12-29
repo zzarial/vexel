@@ -15,7 +15,7 @@ pub(crate) fn char_width(ch: char) -> usize {
 // ширина строки суммой ширин чаров: рендер рисует по чарам и выбрасывает
 // нулевую ширину, поэтому ZWJ-последовательности занимают по чару на эмодзи.
 // UnicodeWidthStr::width склеивает ZWJ-пары и расходится с отрисовкой
-pub(crate) fn str_width(text: &str) -> usize {
+pub fn str_width(text: &str) -> usize {
     text.chars().map(char_width).sum()
 }
 

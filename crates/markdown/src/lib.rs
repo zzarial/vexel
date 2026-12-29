@@ -7,8 +7,8 @@ use std::cell::Cell;
 use std::io;
 use std::sync::{Arc, Mutex, Weak, mpsc};
 
-use crate::genui::{GenError, Registry, checkbox_element};
-use crate::{AppState, Border, Color, Element, NamedColor, Style, TextStyle};
+use vexel_genui::{GenError, Registry, checkbox_element};
+use vexel::{AppState, Border, Color, Element, NamedColor, Style, TextStyle};
 use parser::{Block, Kind, Parser};
 
 type Pending = Mutex<Option<Block>>;
@@ -135,9 +135,11 @@ fn mount_widget(
         return Vec::new();
     };
     // GenUI допускает частичный успех, а один Markdown-фенс монтируется целиком.
+    for index in before..app.elements.len() {
+        app.set_scrollable(index, false);
+    }
     app.elements.truncate(before);
     app.elements[parent].children.truncate(children);
-    app.scroll_offsets.retain(|&index, _| index < before);
     for error in &mut errors {
         error.line = line + error.line.saturating_sub(1);
     }
@@ -177,7 +179,7 @@ fn build(id: &str, kind: Kind, index: usize, registry: &Registry) -> Element {
             text
         }
         Kind::Checkbox(indent, checked, label) => {
-            let handler = registry.on_event.clone();
+            let handler = registry.event_handler().cloned();
             let mut element =
                 checkbox_element(id.into(), &label, checked, index, move |app, event| {
                     if let Some(handler) = &handler {
