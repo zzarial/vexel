@@ -63,3 +63,35 @@ fn selectable_len_of_empty_input_is_placeholder() {
     };
     assert_eq!(d.selectable_len(), 4);
 }
+
+#[test]
+fn enter_clamps_stale_selected_and_skips_empty() {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+    use vexel::events::dispatch;
+    use vexel::render::Renderer;
+    use vexel::{AppState, Element, Event, Style};
+
+    let mut app = AppState::new();
+    app.push_child(Element::list("l", &["a", "b"], Style::default()));
+    let idx = app.cursor;
+    if let ElementData::ListData { selected, .. } = &mut app.elements[idx].data {
+        *selected = 5;
+    }
+    let hits = Rc::new(RefCell::new(Vec::<usize>::new()));
+    let flag = hits.clone();
+    if let Some(code) = app.elements[idx].code.as_mut() {
+        code.on_select = Some(Box::new(move |_, sel| { flag.borrow_mut().push(sel); false }));
+    }
+    app.focused = idx;
+    let renderer = Renderer::new();
+
+    dispatch(Event::Enter, &mut app, &renderer);
+    assert_eq!(hits.borrow().as_slice(), &[1]);
+
+    if let ElementData::ListData { items, .. } = &mut app.elements[idx].data {
+        items.clear();
+    }
+    dispatch(Event::Enter, &mut app, &renderer);
+    assert_eq!(hits.borrow().as_slice(), &[1]);
+}

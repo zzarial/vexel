@@ -18,11 +18,11 @@ impl Element {
                     Event::Up   => { app.elements[index].data.list_up(); true }
                     Event::Down => { app.elements[index].data.list_down(); true }
                     Event::Enter => {
-                        let sel = match &app.elements[index].data {
-                            ElementData::ListData { selected, .. } => *selected,
-                            _ => 0,
+                        let ElementData::ListData { items, selected } = &app.elements[index].data else {
+                            return false;
                         };
-                        call_on_select(app, index, sel)
+                        if items.is_empty() { return false; }
+                        call_on_select(app, index, (*selected).min(items.len() - 1))
                     }
                     _ => false, 
                 }
