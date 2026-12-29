@@ -288,7 +288,7 @@ pub(super) fn fields<'a, const N: usize>(
     fields_with_optional(component, names, N)
 }
 
-fn fields_with_optional<'a, const N: usize>(
+pub(super) fn fields_with_optional<'a, const N: usize>(
     component: &'a Component,
     names: [&str; N],
     required: usize,

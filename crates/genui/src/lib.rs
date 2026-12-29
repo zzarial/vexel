@@ -1,6 +1,9 @@
 mod component;
 mod charts;
+mod conversation;
+mod data_views;
 mod mount;
+mod navigation;
 mod panels;
 mod parser;
 mod registry;

@@ -35,6 +35,13 @@ impl Registry {
         r.insert("quiz", templates::quiz);
         super::panels::register(&mut r);
         super::charts::register(&mut r);
+        r.insert("tree", super::navigation::tree);
+        r.insert("filter_list", super::navigation::filter_list);
+        r.insert("confirm", super::conversation::confirm);
+        r.insert("timeline", super::conversation::timeline);
+        r.insert("diff", super::conversation::diff);
+        r.insert("table", super::data_views::table);
+        r.insert("heatmap", super::data_views::heatmap);
         r.insert("slider", super::slider::build);
         r
     }

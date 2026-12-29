@@ -15,8 +15,20 @@ fn main() -> io::Result<()> {
 
 fn build_widget_gallery(app: &mut AppState) {
     let mut registry = Registry::new();
-    registry.on_event(gen_widgets::update_dashboard);
+    registry.on_event(gen_widgets::handle_event);
     for (id, title, columns, programs) in [
+        (
+            "gen_results",
+            "Данные и правки",
+            4,
+            &[gen_widgets::RESULTS][..],
+        ),
+        (
+            "gen_actions",
+            "Выбор и действия",
+            3,
+            &[gen_widgets::ACTIONS][..],
+        ),
         (
             "gen_widgets",
             "Виджеты",

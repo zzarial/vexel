@@ -104,6 +104,48 @@ card title="Установка Rust"
 tabs labels="Linux|macOS|Windows" pages="sudo pacman -S rustup|brew install rustup|winget install Rustlang.Rustup" copy=true
 ::end"#;
 
+pub(super) const RESULTS: &str = r#"::vexel
+card title="Результаты проверок"
+table id=checks columns="Проверка;Статус;мс" rows="Сборка;Готово;820|Тесты;Готово;35|Анализ;Готово;180"
+
+card title="Предлагаемая правка"
+diff path="src/settings.rs" lines="@ Настройки запуска|= struct Settings {|=     verbose: bool,|=     log_path: String,|=     cache: bool,|=     theme: Theme,|=     retries: u32,|= }|- let tick = 100;|+ let tick = 16;|= start(tick);"
+
+card title="Ход работы"
+timeline events="10:24,ok,Проект изучен|10:25,ok,Тест воспроизвёл сбой|10:26,run,Проверка исправления|10:27,wait,Подтверждение правки"
+
+card title="Активность по дням"
+heatmap columns="Пн;Вт;Ср;Чт;Пт" rows="Утро;День;Вечер" values="0;2;4;1;2|3;5;9;8;6|1;3;5;7;4"
+::end"#;
+
+pub(super) const ACTIONS: &str = r#"::vexel
+card title="Файлы проекта"
+tree id=files paths="Cargo.toml|src/lib.rs|src/render/draw.rs|src/render/buffer.rs|tests/layout.rs"
+text id=files_selected variant=muted "Выберите файл"
+
+card title="Найти команду"
+filter_list id=commands placeholder="Поиск по названию" items="Запустить тесты|Собрать проект|Проверить стиль|Открыть документацию"
+text id=commands_selected variant=muted "Выберите команду"
+
+card title="Подтверждение"
+confirm id=patch title="Применить изменение?" text="Будет обновлён интервал отрисовки. Остальные параметры сохранены." yes="Применить" no="Отмена"
+::end"#;
+
+pub(super) fn handle_event(app: &mut vexel::AppState, event: vexel_genui::GenEvent) {
+    if event.action == "select" {
+        let target = match event.id.as_str() {
+            "files" => "files_selected",
+            "commands" => "commands_selected",
+            _ => return,
+        };
+        if let Some(value) = event.value {
+            app.set_text(target, &format!("Выбрано: {value}"));
+        }
+        return;
+    }
+    update_dashboard(app, event);
+}
+
 pub(super) fn update_dashboard(app: &mut vexel::AppState, event: vexel_genui::GenEvent) {
     use vexel_genui::{Chart, set_chart};
     if event.action != "change" {
@@ -156,7 +198,7 @@ mod tests {
         let mut app = AppState::new();
         app.set_scrollable(0, true);
         let registry = Registry::new();
-        for program in [PANELS, DASHBOARD, CHARTS, DIAGRAMS] {
+        for program in [RESULTS, ACTIONS, PANELS, DASHBOARD, CHARTS, DIAGRAMS] {
             registry.mount(&mut app, 0, program).unwrap();
         }
         let mut renderer = Renderer::new();
@@ -181,6 +223,8 @@ mod tests {
         app.set_scrollable(0, true);
         crate::build_widget_gallery(&mut app);
         let ids = [
+            "gen_results",
+            "gen_actions",
             "gen_widgets",
             "gen_dashboard",
             "gen_charts",
