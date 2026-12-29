@@ -288,7 +288,7 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
         // фона); за концом текста — блочный пробел. рисуется каждый кадр:
         // рендер пересобирает буфер целиком
         if *caret_mode != CaretMode::Hidden && app.focused == el.index {
-            let c = (*caret).min(text.chars().count());
+            let c = (*caret).min(value.chars().count());
             let (mut row, mut col) = caret_cell(&lines, c);
             let mut caret_ch = text.chars().nth(c).unwrap_or(' '); // за концом — блок-пробел
             if char_width(caret_ch) == 0 {

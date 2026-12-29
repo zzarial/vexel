@@ -51,7 +51,7 @@ fn selectable_len_trims_trailing_spaces() {
 }
 
 #[test]
-fn selectable_len_of_empty_input_is_placeholder() {
+fn selectable_len_of_empty_input_is_zero() {
     let d = ElementData::InputData {
         placeholder: "hint".to_string(),
         value: String::new(),
@@ -61,7 +61,7 @@ fn selectable_len_of_empty_input_is_placeholder() {
         max_height: 4,
         direction_expansion: InputExpansion::None,
     };
-    assert_eq!(d.selectable_len(), 4);
+    assert_eq!(d.selectable_len(), 0);
 }
 
 #[test]

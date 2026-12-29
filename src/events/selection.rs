@@ -88,14 +88,12 @@ pub(crate) fn selection_text(app: &AppState) -> Option<String> {
 
 pub(crate) fn is_selectable(app: &AppState, index: usize) -> bool {
     let data = &app.elements[index].data;
-    data.flowing_text().is_some() || matches!(data, ElementData::InputData { .. })
+    data.flowing_text().is_some() || matches!(data, ElementData::InputData { value, .. } if !value.is_empty())
 }
 
 fn el_text(el: &Element) -> Option<&str> {
     match &el.data {
-        ElementData::InputData { value, placeholder, .. } => {
-            Some(if value.is_empty() { placeholder } else { value })
-        }
+        ElementData::InputData { value, .. } => Some(value),
         data => data.flowing_text(),
     }
 }
@@ -108,6 +106,9 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
     let row = (i64::from(y) - rect.y - i64::from(inset)).max(0) as usize;
     let line_len = rect.w.saturating_sub(inset.saturating_mul(2)) as usize;
     let len = el.data.selectable_len();
+    if matches!(&el.data, ElementData::InputData { value, .. } if value.is_empty()) {
+        return 0;
+    }
     let pos = if matches!(el.data, ElementData::InputData { .. }) {
         // инпут: жёсткая сетка, как у draw_input
         let text = el_text(el).unwrap_or("");
@@ -123,7 +124,8 @@ pub(crate) fn pos_in_element(app: &AppState, r: &Renderer, target: usize, x: u16
 }
 
 pub(crate) fn shift_move(app: &mut AppState, event: Event) {
-    let ElementData::InputData { caret, .. } = &app.elements[app.focused].data else { return };
+    let ElementData::InputData { caret, value, .. } = &app.elements[app.focused].data else { return };
+    if value.is_empty() { return; }
     if app.head.is_none() {
         app.anchor = Some((app.focused, *caret as u16));
         app.head = Some((app.focused, *caret as u16));

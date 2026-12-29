@@ -66,9 +66,7 @@ impl ElementData {
         let text = match self {
             ElementData::TextData(t) | ElementData::LabelData(t) => t,
             ElementData::RichTextData(t) => &t.text,
-            ElementData::InputData { value, placeholder, .. } => {
-                if value.is_empty() { placeholder } else { value }
-            }
+            ElementData::InputData { value, .. } => value,
             _ => return 0,
         };
         text.trim_end().chars().count()
