@@ -291,9 +291,9 @@ fn draw_input(buf: &mut Surface<'_>, app: &AppState, el: &Element, r: Rect) {
             let c = (*caret).min(text.chars().count());
             let (mut row, mut col) = caret_cell(&lines, c);
             let mut caret_ch = text.chars().nth(c).unwrap_or(' '); // за концом — блок-пробел
-            if caret_ch == '\n' {
-                // каретка перед переносом: блок-пробел в конце предыдущего ряда
-                if row > 0 {
+            if char_width(caret_ch) == 0 {
+                // control/ZWJ не печатаются сыром: блок-пробел, \n — конец предыдущего ряда
+                if caret_ch == '\n' && row > 0 {
                     row -= 1;
                     col = col_of(lines[row].text, lines[row].len);
                 }

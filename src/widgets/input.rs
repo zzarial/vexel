@@ -1,6 +1,6 @@
 use crate::app::AppState;
 use crate::element::{CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion};
-use crate::events::{Event, call_on_change};
+use crate::events::{Event, delete_selection, call_on_change};
 use crate::layout::inner_width;
 use crate::style::Style;
 use crate::text::{caret_cell, caret_step, hard_rows};
@@ -25,7 +25,13 @@ impl Element {
                     Event::Key(c)     => { app.elements[index].data.input_insert(c); (true, true) }
                     Event::Backspace  => { app.elements[index].data.input_backspace(); (true, true) }
                     Event::Delete     => { app.elements[index].data.input_delete(); (true, true) }
-                    Event::Paste(t)   => { app.elements[index].data.input_paste(&t); (true, true) }
+                    Event::Paste(t)   => {
+                        if app.anchor.is_some_and(|(el, _)| el == index) {
+                            delete_selection(app);
+                        }
+                        app.elements[index].data.input_paste(&t);
+                        (true, true)
+                    }
                     Event::Left       => { app.elements[index].data.input_caret_left(); (true, false) }
                     Event::Right      => { app.elements[index].data.input_caret_right(); (true, false) }
                     Event::Home       => { app.elements[index].data.input_caret_home(); (true, false ) }

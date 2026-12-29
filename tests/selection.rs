@@ -44,6 +44,32 @@ fn shift_down_at_last_row_keeps_position() {
 }
 
 #[test]
+fn paste_replaces_selection() {
+    let (mut app, idx) = input_app("abcdef");
+    app.focused = idx;
+    app.anchor = Some((idx, 1));
+    app.head = Some((idx, 4));
+    let renderer = Renderer::new();
+    vexel::events::dispatch(Event::Paste("XY".into()), &mut app, &renderer);
+    let ElementData::InputData { value, caret, .. } = &app.elements[idx].data else { panic!() };
+    assert_eq!(value, "aXYef");
+    assert_eq!(*caret, 3);
+}
+
+#[test]
+fn paste_without_selection_inserts() {
+    let (mut app, idx) = input_app("abc");
+    app.focused = idx;
+    if let ElementData::InputData { caret, .. } = &mut app.elements[idx].data {
+        *caret = 1;
+    }
+    let renderer = Renderer::new();
+    vexel::events::dispatch(Event::Paste("X".into()), &mut app, &renderer);
+    let ElementData::InputData { value, .. } = &app.elements[idx].data else { panic!() };
+    assert_eq!(value, "aXbc");
+}
+
+#[test]
 fn shift_end_uses_head_element_length() {
     let (mut app, idx) = input_app("abcdef");
     app.focused = idx;

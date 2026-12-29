@@ -257,3 +257,27 @@ fn genui_cards_render_their_contents_in_the_scroll_area() {
         assert!(remaining.any(|row| row.contains(text)), "missing {text:?}: {rows:?}");
     }
 }
+
+#[test]
+fn caret_on_control_char_draws_block_space() {
+    use crate::{CaretMode, ElementData, InputExpansion};
+
+    let mut app = AppState::new();
+    app.push_child(Element::input("in", "", InputExpansion::None, Style {
+        height: Some(1), ..Default::default()
+    }));
+    let idx = app.cursor;
+    if let ElementData::InputData { value, caret, caret_mode, .. } = &mut app.elements[idx].data {
+        *value = "a\u{1b}b".into();
+        *caret = 1;
+        *caret_mode = CaretMode::OnFocus;
+    }
+    app.focused = idx;
+
+    let mut renderer = Renderer::new();
+    renderer.front = Buffer::new(20, 3);
+    renderer.draw_frame(&app, 20, 3);
+    assert!(renderer.front.cells.iter().all(|c| c.ch != '\u{1b}'), "esc printed raw");
+    assert_eq!(renderer.front.cells[0].ch, 'a');
+    assert_eq!(renderer.front.cells[1].ch, ' '); // блок-каретка поверх «b»: esc не сдвигает колонку
+}
