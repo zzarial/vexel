@@ -132,13 +132,8 @@ impl Table {
                             y,
                             Cell {
                                 ch,
-                                fg: span.and_then(|span| span.color).unwrap_or(Color::Named(
-                                    if y == 0 {
-                                        NamedColor::Warning
-                                    } else {
-                                        NamedColor::Text
-                                    },
-                                )),
+                                fg: span.and_then(|span| span.color)
+                                    .unwrap_or(Color::Named(NamedColor::Text)),
                                 bold: y == 0 || span.is_some_and(|span| span.style.bold()),
                                 italic: span.is_some_and(|span| span.style.italic()),
                                 underline: span.is_some_and(|span| span.style.underline()),

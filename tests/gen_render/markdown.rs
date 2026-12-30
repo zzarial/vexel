@@ -50,10 +50,10 @@ fn markdown_tables_stream_with_alignment_and_inline_formats() {
     assert!(rows[4].contains("График   A|B    45 мин"), "{rows:?}");
     assert!(rows[6].contains("  Да         7") && !rows[6].contains("лишнее"), "{rows:?}");
     let cells = &wide.prepared_frame().cells;
-    assert!(cells[2 * 40].fg == Color::Named(NamedColor::Warning));
+    assert!(cells[2 * 40].fg == Color::Named(NamedColor::Text));
     assert!(cells[3 * 40].fg == Color::Named(NamedColor::Outline));
     assert!(cells[4 * 40].bold);
-    assert!(cells[4 * 40 + 9].fg == Color::Named(NamedColor::BrightYellow));
+    assert!(cells[4 * 40 + 9].fg == Color::Named(NamedColor::BrightMagenta));
     assert!(rows.iter().any(|row| row.trim() == "После"));
     let narrow = screen_rows(&frame(&app, 5, 12), 5);
     assert!(narrow[4].contains('…'));
@@ -203,7 +203,7 @@ fn scrolling_selection_and_inline_attributes_share_character_offsets() {
     let wide = frame(&app, 32, 10);
     let text = rich(&app, 2);
     assert_eq!(text.text, "*код* тут");
-    assert!(wide.prepared_frame().cells[64].fg == Color::Named(NamedColor::BrightYellow));
+    assert!(wide.prepared_frame().cells[64].fg == Color::Named(NamedColor::BrightMagenta));
     assert!(wide.prepared_frame().cells[70].underline);
 }
 
@@ -212,7 +212,7 @@ fn palette_changes_recolor_existing_headings_and_cards() {
     let mut app = AppState::new();
     app.set_scrollable(0, true);
     let (mut stream, inbox, _) = MdStream::new();
-    for color in [NamedColor::BrightCyan, NamedColor::Outline] {
+    for color in [NamedColor::Accent, NamedColor::Outline] {
         app.theme.palette.insert(color, Color::Named(NamedColor::Green));
     }
     stream.feed("# Тема\n```vex\ncard id=c title=A\n```").unwrap();

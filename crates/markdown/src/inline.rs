@@ -51,7 +51,7 @@ impl Output {
             return;
         }
         let color = if format.code {
-            Some(Color::Named(NamedColor::BrightYellow))
+            Some(Color::Named(NamedColor::BrightMagenta))
         } else if format.link {
             Some(Color::Named(NamedColor::BrightBlue))
         } else {

@@ -164,7 +164,7 @@ fn build(id: &str, kind: Kind, index: usize, registry: &Registry) -> Element {
         Kind::Paragraph(text) => text,
         Kind::Heading(level, text) => {
             use NamedColor::*;
-            let headings = [BrightCyan, BrightBlue, BrightMagenta, Cyan, Blue, Magenta];
+            let headings = [Accent, Success, Warning, Text, Muted, Muted];
             style.color = Color::Named(headings[level - 1]);
             style.text_style = TextStyle::Bold;
             text
