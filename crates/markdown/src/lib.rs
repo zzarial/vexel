@@ -1,7 +1,7 @@
 //! Поток Markdown для одного контейнера сообщения. См. `examples/markdown_test.rs`.
 mod inline;
 mod parser;
-mod syntax;
+mod table;
 
 use std::cell::Cell;
 use std::io;
@@ -198,6 +198,7 @@ fn build(id: &str, kind: Kind, index: usize, registry: &Registry) -> Element {
             style.color = Color::Named(NamedColor::BrightWhite);
             text
         }
+        Kind::Table(table) => return table.element(id),
         Kind::Widget(_) | Kind::Unclosed => unreachable!(),
     };
     let mut element = Element::rich_text(id, text, style);

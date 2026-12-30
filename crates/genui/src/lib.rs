@@ -9,6 +9,7 @@ mod panels;
 mod parser;
 mod registry;
 mod slider;
+mod syntax;
 mod templates;
 
 pub use charts::{Chart, Node, set_chart};
@@ -17,4 +18,5 @@ pub use function::Expression;
 pub use mount::{BuildContext, mount};
 pub use parser::GenError;
 pub use registry::{Builder, EventHandler, Registry};
+pub use syntax::Language;
 pub use templates::checkbox_element;

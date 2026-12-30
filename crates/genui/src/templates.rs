@@ -2,7 +2,7 @@ use std::rc::Rc;
 
 use vexel::{
     Align, AppState, Border, Color, Element, ElementCode, ElementData, Event, FocusMode,
-    InputExpansion, NamedColor, Rgb, Style, TextStyle, str_width,
+    InputExpansion, NamedColor, Rgb, RichText, Style, TextSpan, TextStyle, str_width,
 };
 
 use super::component::{Component, ComponentData, GenEvent, TextVariant};
@@ -124,19 +124,50 @@ pub fn checkbox_element(
     index: usize,
     notify: impl Fn(&mut AppState, GenEvent) + 'static,
 ) -> Element {
-    let mark = if checked { "[x]" } else { "[ ]" };
-    // label не выделяется мышью, но кликабелен: focus_mode вручную
-    let mut el = Element::label(&id, &format!("{mark} {label}"), body_style());
+    toggle_element(id, label, checked, index, false, notify)
+}
+
+fn toggle_content(label: &str, checked: bool, todo: bool) -> ElementData {
+    if todo {
+        let mark = if checked { "✓" } else { "☐" };
+        let color = if checked { NamedColor::Success } else { NamedColor::Accent };
+        ElementData::RichTextData(RichText {
+            text: format!("{mark} {label}"),
+            spans: vec![TextSpan {
+                range: 0..1,
+                style: TextStyle::Bold,
+                color: Some(Color::Named(color)),
+                background: None,
+                strike: false,
+            }],
+        })
+    } else {
+        let mark = if checked { "[x]" } else { "[ ]" };
+        ElementData::LabelData(format!("{mark} {label}"))
+    }
+}
+
+fn toggle_element(
+    id: String,
+    label: &str,
+    checked: bool,
+    index: usize,
+    todo: bool,
+    notify: impl Fn(&mut AppState, GenEvent) + 'static,
+) -> Element {
+    let mut el = Element::label(&id, "", body_style());
+    el.data = toggle_content(label, checked, todo);
     el.focus_mode = FocusMode::Click;
     let label = label.to_owned();
     el.code = Some(ElementCode {
         on_click: Some(Box::new(move |_, app: &mut AppState| {
-            let ElementData::LabelData(text) = &mut app.elements[index].data else {
-                return true;
+            let data = &mut app.elements[index].data;
+            let now = match data {
+                ElementData::RichTextData(text) if todo => !text.text.starts_with('✓'),
+                ElementData::LabelData(text) if !todo => !text.starts_with("[x]"),
+                _ => return true,
             };
-            let now = !text.starts_with("[x]");
-            let mark = if now { "[x]" } else { "[ ]" };
-            *text = format!("{mark} {label}");
+            *data = toggle_content(&label, now, todo);
             app.dirty = true;
             notify(app, GenEvent {
                 id: id.clone(),
@@ -239,9 +270,9 @@ pub fn todo(g: &mut BuildContext<'_>, component: &Component) -> Result<(), Strin
     for (offset, (label, checked)) in items.iter().enumerate() {
         let id = g.id_for(&format!("item{}", offset + 1));
         let handler = g.on_event.as_ref().cloned();
-        let element = checkbox_element(id, label, *checked, start + offset, move |app, event| {
+        let element = toggle_element(id, label, *checked, start + offset, true, move |app, event| {
             let done = app.elements[start..end].iter().filter(|el| {
-                matches!(&el.data, ElementData::LabelData(text) if text.starts_with("[x]"))
+                matches!(&el.data, ElementData::RichTextData(text) if text.text.starts_with('✓'))
             }).count();
             if let ElementData::PairData { value, .. } = &mut app.elements[progress].data {
                 *value = format!("{done} из {}", end - start);

@@ -228,6 +228,26 @@ fn function_and_histogram_show_the_requested_axis_values() {
 }
 
 #[test]
+fn diff_numbers_removed_and_added_lines_and_highlights_the_code() {
+    let (app, _) = mount(
+        r#"::vexel
+diff path="greet.js" lines="= function greet() {|-   console.log(\"old\");|+   console.log(\"new\");|= }"
+::end"#,
+    );
+    let mut r = Renderer::new();
+    let rows = frame(&app, &mut r, 44);
+    assert!(rows[1].starts_with("1   function"));
+    assert!(rows[2].starts_with("2 -   console"));
+    assert!(rows[3].starts_with("2 +   console"));
+    assert!(rows[4].starts_with("3   }"));
+    let cells = &r.prepared_frame().cells;
+    assert!(cells[44 + 4].fg == Color::Named(NamedColor::Accent));
+    assert!(cells[44 + 13].fg == Color::Named(NamedColor::Warning));
+    assert!(cells[88 + 2].fg == Color::Named(NamedColor::Danger));
+    assert!(cells[132 + 2].fg == Color::Named(NamedColor::Success));
+}
+
+#[test]
 fn function_axes_are_continuous_and_only_axis_dots_are_muted() {
     let (app, _) = mount("::vexel\nfunction id=plot expr=x xmin=-2 xmax=2 ymin=-2 ymax=2\n::end");
     let mut r = Renderer::new();

@@ -5,7 +5,7 @@ use vexel::{
 };
 
 use super::{
-    BuildContext, Component, GenEvent,
+    BuildContext, Component, GenEvent, Language,
     panels::{fields, fields_with_optional},
     templates::{body_style, button_style},
 };
@@ -135,7 +135,7 @@ pub(super) fn timeline(g: &mut BuildContext<'_>, component: &Component) -> Resul
 }
 
 pub(super) fn diff(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
-    let [lines, path] = fields_with_optional(component, ["lines", "path"], 1)?;
+    let [lines, path, lang] = fields_with_optional(component, ["lines", "path", "lang"], 1)?;
     let lines = split_lines(lines);
     if lines
         .iter()
@@ -143,6 +143,39 @@ pub(super) fn diff(g: &mut BuildContext<'_>, component: &Component) -> Result<()
     {
         return Err("diff.lines: каждая запись должна начинаться с +, -, = или @".into());
     }
+    let lang = if lang.is_empty() {
+        path.rsplit_once('.').map_or("", |(_, ext)| ext)
+    } else {
+        lang
+    };
+    let language = Language::from_info(lang);
+    let (mut old, mut new) = (1, 1);
+    let context = lines.iter().filter(|line| line.starts_with('=')).count();
+    let removed = lines.iter().filter(|line| line.starts_with('-')).count();
+    let added = lines.iter().filter(|line| line.starts_with('+')).count();
+    let width = (context + removed.max(added)).to_string().len();
+    let rendered: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            let number = match line.as_bytes()[0] {
+                b'-' => {
+                    old += 1;
+                    Some(old - 1)
+                }
+                b'+' => {
+                    new += 1;
+                    Some(new - 1)
+                }
+                b'=' => {
+                    old += 1;
+                    new += 1;
+                    Some(new - 1)
+                }
+                _ => None,
+            };
+            diff_line(line, number, width, language)
+        })
+        .collect();
     g.app
         .push_child(Element::container(&g.id_for(""), body_style()));
     let root = g.app.cursor;
@@ -174,7 +207,7 @@ pub(super) fn diff(g: &mut BuildContext<'_>, component: &Component) -> Result<()
                 g,
                 root,
                 &format!("shown{first}"),
-                &lines[visible_start..first],
+                &rendered[visible_start..first],
                 true,
             );
             diff_toggle(g, root, first, last - first);
@@ -182,42 +215,94 @@ pub(super) fn diff(g: &mut BuildContext<'_>, component: &Component) -> Result<()
                 g,
                 root,
                 &format!("hidden{first}"),
-                &lines[first..last],
+                &rendered[first..last],
                 false,
             );
             visible_start = last;
         }
         context_start = end;
     }
-    diff_part(g, root, "tail", &lines[visible_start..], true);
+    diff_part(g, root, "tail", &rendered[visible_start..], true);
     Ok(())
 }
 
-fn diff_part(g: &mut BuildContext<'_>, root: usize, suffix: &str, lines: &[String], visible: bool) {
+fn diff_line(line: &str, number: Option<usize>, width: usize, language: Language) -> RichText {
+    let marker = line.as_bytes()[0];
+    let code = line[1..].strip_prefix(' ').unwrap_or(&line[1..]);
+    let mark_color = match marker {
+        b'+' => NamedColor::Success,
+        b'-' => NamedColor::Danger,
+        b'@' => NamedColor::Accent,
+        _ => NamedColor::Muted,
+    };
+    let marker = if matches!(marker, b'+' | b'-') {
+        char::from(marker)
+    } else {
+        ' '
+    };
+    let number = number.map(|n| n.to_string()).unwrap_or_default();
+    let prefix = format!("{number:>width$} {marker} ");
+    let offset = prefix.len();
+    let mut output = RichText {
+        text: format!("{prefix}{code}"),
+        spans: vec![span(0..offset, mark_color, TextStyle::Normal)],
+    };
+    let length = code.chars().count();
+    if length == 0 {
+        return output;
+    }
+    if marker == '-' || number.is_empty() {
+        let color = if marker == '-' {
+            NamedColor::Muted
+        } else {
+            NamedColor::Accent
+        };
+        output
+            .spans
+            .push(span(offset..offset + length, color, TextStyle::Normal));
+    } else {
+        for mut part in language.highlight(code.to_owned()).spans {
+            part.range = part.range.start + offset..part.range.end + offset;
+            part.color = match part.color {
+                Some(Color::Named(NamedColor::BrightMagenta)) => {
+                    Some(Color::Named(NamedColor::Accent))
+                }
+                Some(Color::Named(NamedColor::BrightBlue)) => {
+                    Some(Color::Named(NamedColor::Warning))
+                }
+                Some(Color::Named(NamedColor::BrightGreen)) => {
+                    Some(Color::Named(NamedColor::Success))
+                }
+                color => color,
+            };
+            output.spans.push(part);
+        }
+    }
+    output
+}
+
+fn diff_part(
+    g: &mut BuildContext<'_>,
+    root: usize,
+    suffix: &str,
+    lines: &[RichText],
+    visible: bool,
+) {
     let mut output = RichText::default();
     let mut offset = 0;
     for (i, line) in lines.iter().enumerate() {
-        let color = match line.as_bytes()[0] {
-            b'+' => NamedColor::Success,
-            b'-' => NamedColor::Danger,
-            b'@' => NamedColor::Accent,
-            _ => NamedColor::Muted,
-        };
         if i != 0 {
             output.text.push('\n');
             offset += 1;
         }
-        if let Some(context) = line.strip_prefix('=') {
-            output.text.push(' ');
-            output.text.push_str(context);
-        } else {
-            output.text.push_str(line);
-        }
-        let end = offset + line.chars().count();
+        output.text.push_str(&line.text);
         output
             .spans
-            .push(span(offset..end, color, TextStyle::Normal));
-        offset = end;
+            .extend(line.spans.iter().cloned().map(|mut part| {
+                part.range = part.range.start + offset..part.range.end + offset;
+                part
+            }));
+        offset += line.text.chars().count();
     }
     g.app.cursor = root;
     g.app.push_child(Element::rich_text(

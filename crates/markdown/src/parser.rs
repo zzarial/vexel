@@ -1,5 +1,5 @@
-use super::inline;
-use super::syntax::Language;
+use super::{inline, table::Table};
+use vexel_genui::Language;
 use vexel::RichText;
 
 pub(super) struct Block {
@@ -16,6 +16,7 @@ pub(super) enum Kind {
     Checkbox(usize, bool, String),
     Rule,
     Code(RichText),
+    Table(Table),
     Widget(String),
     Unclosed,
 }
@@ -67,11 +68,13 @@ pub(super) struct Parser {
     paragraph: String,
     start: usize,
     fence: Option<Fence>,
+    table: Option<Table>,
     gap: bool,
 }
 
 impl Parser {
     pub fn feed(&mut self, chunk: &str, end: bool, mut emit: impl FnMut(Block)) {
+        let line_before = self.line;
         for piece in chunk.split_inclusive('\n') {
             self.partial.push_str(piece);
             if piece.ends_with('\n') {
@@ -90,7 +93,7 @@ impl Parser {
                 let kind = if fence.widget { Kind::Unclosed } else { fence.code("") };
                 self.send(fence.line, kind, &mut emit);
             }
-        } else {
+        } else if self.table.is_none() || self.line != line_before {
             self.preview(emit);
         }
     }
@@ -101,6 +104,9 @@ impl Parser {
     }
 
     fn flush(&mut self, emit: &mut impl FnMut(Block)) {
+        if let Some(table) = self.table.take() {
+            self.send(self.start, Kind::Table(table), emit);
+        }
         if !self.paragraph.is_empty() {
             let rich = inline::parse(self.paragraph.trim_end());
             self.send(self.start, Kind::Paragraph(rich), emit);
@@ -123,19 +129,34 @@ impl Parser {
         }
 
         let text = raw.trim();
+        let fence = Fence::opening(self.line, text);
+        let single = single_line(raw);
+        if let Some(table) = &mut self.table {
+            if !text.is_empty() && fence.is_none() && single.is_none() {
+                table.push(text);
+                return;
+            }
+            self.flush(emit);
+        }
         if text.is_empty() {
             self.flush(emit);
             self.gap = self.line > 1;
-        } else if let Some(fence) = Fence::opening(self.line, text) {
+        } else if let Some(fence) = fence {
             self.flush(emit);
             self.fence = Some(fence);
+        } else if !self.paragraph.is_empty()
+            && self.start + 1 == self.line
+            && let Some(table) = Table::parse(&self.paragraph, text)
+        {
+            self.paragraph.clear();
+            self.table = Some(table);
         } else if !self.paragraph.is_empty()
             && let Some(level) = setext(text)
         {
             let rich = inline::parse(self.paragraph.trim_end());
             self.send(self.start, Kind::Heading(level, rich), emit);
             self.paragraph.clear();
-        } else if let Some(kind) = single_line(raw) {
+        } else if let Some(kind) = single {
             self.flush(emit);
             self.send(self.line, kind, emit);
         } else {
@@ -154,6 +175,10 @@ impl Parser {
                 let partial = if text.chars().all(|ch| ch == fence.marker) { "" } else { raw };
                 emit(Block { line: fence.line, gap: self.gap, kind: fence.code(partial) });
             }
+            return;
+        }
+        if let Some(table) = &self.table {
+            emit(Block { line: self.start, gap: self.gap, kind: Kind::Table(table.clone()) });
             return;
         }
 

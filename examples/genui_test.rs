@@ -20,7 +20,7 @@ fn build_widget_gallery(app: &mut AppState) {
         (
             "gen_results",
             "Данные и правки",
-            4,
+            3,
             &[gen_widgets::RESULTS][..],
         ),
         (

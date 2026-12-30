@@ -1,7 +1,7 @@
 use vexel::{Color, NamedColor, RichText, TextSpan, TextStyle};
 
 #[derive(Clone, Copy, PartialEq)]
-pub(super) enum Language {
+pub enum Language {
     Plain,
     Rust,
     Python,

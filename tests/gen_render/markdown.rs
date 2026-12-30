@@ -31,6 +31,41 @@ fn rich(app: &AppState, index: usize) -> &RichText {
 }
 
 #[test]
+fn markdown_tables_stream_with_alignment_and_inline_formats() {
+    let source = concat!(
+        "Перед\n\n| Задача | Статус | Время |\n",
+        "| --- | :---: | ---: |\n",
+        "| **График** | `A\\|B` | 45 мин |\n",
+        "| 界 | Да | 7 | лишнее |\n\n",
+        "После"
+    );
+    let app = message([source]);
+    let streamed = message(source.chars().map(|ch| ch.to_string()));
+    let wide = frame(&app, 40, 12);
+    assert!(frame(&streamed, 40, 12).prepared_frame().cells == wide.prepared_frame().cells);
+    assert_eq!(streamed.elements[0].children, [1, 2, 3]);
+    let rows = screen_rows(&wide, 40);
+    assert_eq!(rows[3].trim_end(), "──────  ──────  ──────");
+    assert_eq!(rows[3], rows[5]);
+    assert!(rows[4].contains("График   A|B    45 мин"), "{rows:?}");
+    assert!(rows[6].contains("  Да         7") && !rows[6].contains("лишнее"), "{rows:?}");
+    let cells = &wide.prepared_frame().cells;
+    assert!(cells[2 * 40].fg == Color::Named(NamedColor::Warning));
+    assert!(cells[3 * 40].fg == Color::Named(NamedColor::Outline));
+    assert!(cells[4 * 40].bold);
+    assert!(cells[4 * 40 + 9].fg == Color::Named(NamedColor::BrightYellow));
+    assert!(rows.iter().any(|row| row.trim() == "После"));
+    let narrow = screen_rows(&frame(&app, 5, 12), 5);
+    assert!(narrow[4].contains('…'));
+}
+
+#[test]
+fn malformed_table_delimiter_keeps_the_paragraph() {
+    let app = message(["A | B\n--- | invalid\nТекст"]);
+    assert_eq!(rich(&app, 1).text, "A | B --- | invalid Текст");
+}
+
+#[test]
 fn split_emphasis_updates_one_paragraph_in_place() {
     let (mut stream, inbox, _) = MdStream::new();
     let registry = Registry::new();

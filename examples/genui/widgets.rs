@@ -116,13 +116,10 @@ card title="Результаты проверок"
 table id=checks columns="Проверка;Статус;мс" rows="Сборка;Готово;820|Тесты;Готово;35|Анализ;Готово;180"
 
 card title="Предлагаемая правка"
-diff path="src/settings.rs" lines="@ Настройки запуска|= struct Settings {|=     verbose: bool,|=     log_path: String,|=     cache: bool,|=     theme: Theme,|=     retries: u32,|= }|- let tick = 100;|+ let tick = 16;|= start(tick);"
+diff path="src/greeting.js" lines="= function greet() {|-   console.log(\"Hello, World!\");|+   console.log(\"Hello, Claude!\");|= }"
 
 card title="Ход работы"
 timeline events="10:24,ok,Проект изучен|10:25,ok,Тест воспроизвёл сбой|10:26,run,Проверка исправления|10:27,wait,Подтверждение правки"
-
-card title="Активность по дням"
-heatmap columns="Пн;Вт;Ср;Чт;Пт" rows="Утро;День;Вечер" values="0;2;4;1;2|3;5;9;8;6|1;3;5;7;4"
 ::end"#;
 
 pub(super) const ACTIONS: &str = r#"::vexel
