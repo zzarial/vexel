@@ -5,3 +5,4 @@ Claude.md
 notes.txt
 .gitignore_hidden_message
 ai_notes.txt
+__pycache__/
