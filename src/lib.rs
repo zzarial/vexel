@@ -12,7 +12,7 @@ mod text;
 pub use app::{install_panic_hook, AppState, OverlayMode};
 pub use element::{
     clone_element, CaretMode, Element, ElementCode, ElementData, FocusMode, InputExpansion,
-    Paint, PointerCb, RichText, TextSpan,
+    LayeredPaint, Paint, PointerCb, RichText, TextSpan,
 };
 pub use events::Event;
 pub use text::str_width;

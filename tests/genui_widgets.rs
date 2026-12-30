@@ -1,6 +1,6 @@
 use std::{cell::RefCell, rc::Rc};
 
-use vexel::{AppState, Color, Event, NamedColor, events::dispatch, render::Renderer};
+use vexel::{AppState, Color, ElementData, Event, NamedColor, Rgb, events::dispatch, render::Renderer};
 use vexel_genui::{GenEvent, Registry};
 
 fn mount(source: &str) -> (AppState, Rc<RefCell<Vec<GenEvent>>>) {
@@ -180,4 +180,86 @@ fn malformed_widgets_do_not_leave_partial_elements() {
     .unwrap_err();
     assert_eq!(errors.len(), 7);
     assert_eq!(app.elements.len(), 1);
+}
+
+#[test]
+fn cartesian_axes_keep_their_color_where_points_cross() {
+    for widget in ["line", "scatter"] {
+        let source = format!("::vexel\n{widget} points=\"0,0|1,2|3,0\"\n::end");
+        let (app, _) = mount(&source);
+        let mut r = Renderer::new();
+        let cells = &r.draw_frame(&app, 32, 8).cells;
+        let muted = Color::Named(NamedColor::Muted);
+        assert!(cells.chunks(32).all(|row| row[0].fg == muted));
+        assert!(cells[7 * 32..].iter().all(|cell| cell.fg == muted));
+        assert!(
+            cells
+                .iter()
+                .any(|cell| cell.fg == Color::Named(NamedColor::Accent))
+        );
+    }
+}
+
+#[test]
+fn function_and_histogram_show_the_requested_axis_values() {
+    let (app, _) = mount(concat!(
+        "::vexel\nfunction expr=\"1/x\" xmin=-2 xmax=2 ymin=-3 ymax=3\n",
+        "histogram values=\"0,2,12\" yticks=\"0,6,12\"\n::end",
+    ));
+    let mut r = Renderer::new();
+    let rows = frame(&app, &mut r, 32);
+    assert!(rows[0].starts_with('3') && rows[7].starts_with("-3"));
+    assert!(rows[8].contains("-2") && rows[8].trim_end().ends_with('2'));
+    assert!(rows[9].starts_with("12┤"));
+    assert!(rows[12].starts_with(" 6┤"));
+    assert!(rows[16].contains('0') && rows[16].contains('2') && rows[16].contains("12"));
+    let cells = &r.prepared_frame().cells;
+    let accent = Color::Rgb(Rgb { r: 68, g: 157, b: 171 });
+    assert!(
+        cells[..8 * 32]
+            .chunks(32)
+            .any(|row| row[..16].iter().any(|cell| cell.fg == accent))
+    );
+    assert!(
+        cells[..8 * 32]
+            .chunks(32)
+            .any(|row| row[18..].iter().any(|cell| cell.fg == accent))
+    );
+}
+
+#[test]
+fn function_axes_are_continuous_and_only_axis_dots_are_muted() {
+    let (app, _) = mount("::vexel\nfunction id=plot expr=x xmin=-2 xmax=2 ymin=-2 ymax=2\n::end");
+    let mut r = Renderer::new();
+    let cells = &r.draw_frame(&app, 24, 9).cells;
+    let muted = Color::Named(NamedColor::Muted);
+    let accent = Color::Rgb(Rgb { r: 68, g: 157, b: 171 });
+    let mut curve = false;
+    for (y, row) in cells.chunks_exact(24).take(8).enumerate() {
+        for (x, cell) in row.iter().enumerate().skip(3) {
+            let mask = u8::from(y == 4) * 0x09 | u8::from(x == 13) * 0xb8;
+            if mask != 0 {
+                assert_eq!(u32::from(cell.ch), 0x2800 + u32::from(mask));
+                assert!(cell.fg == muted);
+            } else if ('⠁'..='⣿').contains(&cell.ch) {
+                assert!(cell.fg == accent);
+                curve = true;
+            }
+        }
+    }
+    assert!(curve);
+    let ElementData::LayeredCanvasData(paint) = &app.elements[app.find_id("plot").unwrap()].data
+    else {
+        panic!("expected layered plot");
+    };
+    let mut crossing = false;
+    paint(24, 9, &app.theme, &mut |_, _, cell, layer| {
+        if let Some(layer) = layer {
+            assert!(cell.fg == muted);
+            assert!(Color::Rgb(layer.color) == accent);
+            assert_eq!((u32::from(cell.ch) - 0x2800) as u8 & layer.mask, 0);
+            crossing = true;
+        }
+    });
+    assert!(crossing);
 }

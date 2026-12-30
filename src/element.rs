@@ -4,9 +4,10 @@ use crate::style::{Color, Style, TextStyle};
 use std::ops::Range;
 use std::rc::Rc;
 
-use crate::{layout::Rect, render::Cell};
+use crate::{layout::Rect, render::{Cell, DotLayer}, style::Theme};
 
 pub type Paint = Rc<dyn Fn(u16, u16, &mut dyn FnMut(u16, u16, Cell))>;
+pub type LayeredPaint = Rc<dyn Fn(u16, u16, &Theme, &mut dyn FnMut(u16, u16, Cell, Option<DotLayer>))>;
 pub type PointerCb = Rc<dyn Fn(Event, &mut AppState, Rect)>;
 
 pub struct Element {
@@ -102,6 +103,7 @@ pub enum ElementData {
     RichTextData(RichText),
     LabelData(String),
     CanvasData(Paint),
+    LayeredCanvasData(LayeredPaint),
     PairData { label: String, value: String },
     ButtonData { label: String },
     InputData {

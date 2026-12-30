@@ -45,6 +45,9 @@ stat id=qspi_rate title="QSPI, 4 линии" value="20.0 МБ/с"
 progress id=qspi_bar value=40 max=80
 slider id=qspi label="Частота, МГц" min=1 max=80 value=40
 
+::end"#;
+
+pub(super) const CHARTS: &str = r#"::vexel
 card title="Частота сигнала"
 line id=signal points="0,0|1,0"
 slider id=cycles label="Периодов" min=1 max=8 value=3
@@ -53,15 +56,22 @@ card title="Сложный процент"
 stat id=balance title="Через семь лет" value="19 487 ₽"
 line id=investment points="0,10000|7,19487"
 slider id=interest label="Ставка, %" min=0 max=25 value=10
-::end"#;
 
-pub(super) const CHARTS: &str = r#"::vexel
+card title="График функции"
+text variant=muted "f(x) = sin(x) + x/4"
+function id=math_plot expr="sin(x) + x/4" xmin=-6 xmax=6 ymin=-3 ymax=3
+
 card title="Гистограмма"
-histogram values="1,3,6,10,14,12,8,4,1"
+histogram id=columns values="1,3,6,10,14,12,8,4,1" yticks="0,4,8,12,16"
 
 card title="Диаграмма рассеяния"
-scatter points="0,2|1,4|2,1|3,5|4,3|5,7|6,6|7,11|8,9|9,12|10,10|11,14"
+scatter id=cloud points="1,1.8|1.25,2.6|1.5,0.7|2,1.2|2.25,0.4|2.5,4.6|3,0.2|3.25,-0.8|3.5,0|4,0.6|4.25,1.1|4.5,0.7|5,0.1|5.25,1.6|5.5,1.5|6,3.9|6.25,1.3|6.5,0.4|7,1.9|7.25,4.3|7.5,3.2|8,6.2|8.25,6.7|8.5,4|9,2.3|9.25,6.7|9.5,6.9|10,5|10.25,6.8|10.5,4.3|11,9.2|11.25,8.6|11.5,8.3|12,10|12.25,5|12.5,7.2|13,9|13.25,9.5|13.5,6.6|14,5.4|14.25,8.9|14.5,5.2|15,10|15.25,5.1|15.5,8.2|16,9|16.25,6.5|16.5,9|17,9.7|17.25,8.8|17.5,12.5|18,12.8|18.25,13|18.5,8.5|19,7.5|19.25,10|19.5,8.1|20,12.8|20.25,9.7|20.5,8.8|21,10.5|21.25,11.3|21.5,13.6|22,12.3|22.25,11.1|22.5,13.8"
 
+card title="Диаграмма Ганта"
+gantt id=schedule tasks="Анализ,0,3|Код,2,6|Тесты,5,8|Релиз,8,10"
+::end"#;
+
+pub(super) const BUDGET: &str = r#"::vexel
 card title="Бюджет по категориям"
 donut values="42,34,24"
 pair label="Грамматика" value="400"
@@ -74,9 +84,6 @@ progress value=900 max=1000
 ::end"#;
 
 pub(super) const DIAGRAMS: &str = r#"::vexel
-card title="Диаграмма Ганта"
-gantt tasks="Анализ,0,3|Код,2,6|Тесты,5,8|Релиз,8,10"
-
 card title="Блок-схема"
 flowchart nodes="start,45,0,Старт|ready,45,45,?Готово|retry,8,100,Повтор|done,82,100,Выход" edges="start,ready|ready,retry|ready,done"
 
@@ -198,7 +205,9 @@ mod tests {
         let mut app = AppState::new();
         app.set_scrollable(0, true);
         let registry = Registry::new();
-        for program in [RESULTS, ACTIONS, PANELS, DASHBOARD, CHARTS, DIAGRAMS] {
+        for program in [
+            RESULTS, ACTIONS, PANELS, DASHBOARD, CHARTS, DIAGRAMS, BUDGET,
+        ] {
             registry.mount(&mut app, 0, program).unwrap();
         }
         let mut renderer = Renderer::new();
@@ -231,6 +240,19 @@ mod tests {
             "gen_diagrams",
         ];
         let groups = ids.map(|id| app.find_id(id).unwrap());
+        let xy = app.find_id("gen_charts").unwrap();
+        for id in [
+            "signal",
+            "investment",
+            "math_plot",
+            "columns",
+            "cloud",
+            "schedule",
+        ] {
+            let card = app.elements[app.find_id(id).unwrap()].parent;
+            assert_eq!(app.elements[card].parent, xy, "{id}");
+        }
+
         let mut titles = HashSet::new();
         for group in groups {
             for &card in &app.elements[group].children {

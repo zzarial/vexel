@@ -193,6 +193,14 @@ impl Theme {
         }
     }
 
+    /// Resolves palette roles to RGB for drawing pixels.
+    pub fn resolved_rgb(&self, color: Color) -> Rgb {
+        self.base_rgb(match color {
+            Color::Named(role) => self.color(role),
+            color => color,
+        })
+    }
+
     fn base_rgb(&self, color: Color) -> Rgb {
         use NamedColor::*;
         let color = match color {

@@ -1,8 +1,15 @@
 use std::{f64::consts::TAU, rc::Rc};
 
-use vexel::{AppState, Color, Element, NamedColor, Style, render::Cell, str_width};
+use vexel::{
+    AppState, Color, Element, ElementData, NamedColor, Rgb, Style, Theme,
+    render::{Cell, DotLayer},
+    str_width,
+};
 
-use super::{BuildContext, Component, Registry, panels::fields};
+use super::{
+    BuildContext, Component, Expression, Registry,
+    panels::{fields, fields_with_optional},
+};
 
 const COLORS: [NamedColor; 6] = [
     NamedColor::Accent,
@@ -17,6 +24,15 @@ pub enum Chart {
     Line(Vec<(f64, f64)>),
     Scatter(Vec<(f64, f64)>),
     Histogram(Vec<f64>),
+    HistogramWithTicks {
+        values: Vec<f64>,
+        ticks: Vec<f64>,
+    },
+    Function {
+        expression: Expression,
+        x: (f64, f64),
+        y: Option<(f64, f64)>,
+    },
     Donut(Vec<f64>),
     Gauge(f64),
     Progress(f64),
@@ -42,10 +58,13 @@ pub fn set_chart(app: &mut AppState, id: &str, chart: Chart) -> bool {
     let Some(index) = app.find_id(id) else {
         return false;
     };
-    let vexel::ElementData::CanvasData(paint) = &mut app.elements[index].data else {
+    if !matches!(
+        &app.elements[index].data,
+        ElementData::CanvasData(_) | ElementData::LayeredCanvasData(_)
+    ) {
         return false;
-    };
-    *paint = painter(chart);
+    }
+    app.elements[index].data = chart_data(chart);
     app.dirty = true;
     true
 }
@@ -54,6 +73,7 @@ pub(super) fn register(registry: &mut Registry) {
     for (name, builder) in [
         ("line", line as super::Builder),
         ("scatter", scatter),
+        ("function", function),
         ("histogram", histogram),
         ("donut", donut),
         ("gauge", gauge),
@@ -79,8 +99,47 @@ fn scatter(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String
 }
 
 fn histogram(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
-    let [values] = fields(component, ["values"])?;
-    mount(g, Chart::Histogram(nonnegative(values)?), 8);
+    let [values, ticks] = fields_with_optional(component, ["values", "yticks"], 1)?;
+    let values = nonnegative(values)?;
+    let chart = if ticks.is_empty() {
+        Chart::Histogram(values)
+    } else {
+        let ticks = nonnegative(ticks)?;
+        if ticks.windows(2).any(|pair| pair[0] >= pair[1]) {
+            return Err("histogram.yticks: отметки должны идти по возрастанию".into());
+        }
+        Chart::HistogramWithTicks { values, ticks }
+    };
+    mount(g, chart, 8);
+    Ok(())
+}
+
+fn function(g: &mut BuildContext<'_>, component: &Component) -> Result<(), String> {
+    let [expr, xmin, xmax, ymin, ymax] =
+        fields_with_optional(component, ["expr", "xmin", "xmax", "ymin", "ymax"], 3)?;
+    let range = |a, b| -> Result<(f64, f64), String> {
+        let (a, b) = (number(a)?, number(b)?);
+        if a < b {
+            Ok((a, b))
+        } else {
+            Err("function: минимум должен быть меньше максимума".into())
+        }
+    };
+    let x = range(xmin, xmax)?;
+    let y = if ymin.is_empty() && ymax.is_empty() {
+        None
+    } else {
+        Some(range(ymin, ymax)?)
+    };
+    mount(
+        g,
+        Chart::Function {
+            expression: Expression::parse(expr)?,
+            x,
+            y,
+        },
+        9,
+    );
     Ok(())
 }
 
@@ -230,22 +289,52 @@ fn parse_points(text: &str) -> Result<Vec<(f64, f64)>, String> {
 }
 
 fn mount(g: &mut BuildContext<'_>, chart: Chart, height: u16) {
-    let paint = painter(chart);
-    g.app.push_child(Element::canvas(
+    let mut element = Element::container(
         &g.id_for(""),
         Style {
             height: Some(height),
             ..Default::default()
         },
-        move |w, h, put| paint(w, h, put),
-    ));
+    );
+    element.data = chart_data(chart);
+    g.app.push_child(element);
+}
+
+fn chart_data(chart: Chart) -> ElementData {
+    match chart {
+        Chart::Function { expression, x, y } => {
+            ElementData::LayeredCanvasData(Rc::new(move |w, h, theme, put| {
+                let color = function_color(theme);
+                function_plot(w, h, &expression, x, y, color, put);
+            }))
+        }
+        other => ElementData::CanvasData(painter(other)),
+    }
+}
+
+fn function_color(theme: &Theme) -> Rgb {
+    match theme.color(NamedColor::Accent) {
+        Color::Named(NamedColor::BrightCyan) => Rgb {
+            r: 68,
+            g: 157,
+            b: 171,
+        },
+        Color::Named(NamedColor::Cyan) => Rgb {
+            r: 0,
+            g: 112,
+            b: 132,
+        },
+        color => theme.resolved_rgb(color),
+    }
 }
 
 fn painter(chart: Chart) -> vexel::Paint {
     Rc::new(move |w, h, put| match &chart {
         Chart::Line(points) => cartesian(w, h, points, true, put),
         Chart::Scatter(points) => cartesian(w, h, points, false, put),
-        Chart::Histogram(values) => bars(w, h, values, put),
+        Chart::Histogram(values) => bars(w, h, values, &[], put),
+        Chart::HistogramWithTicks { values, ticks } => bars(w, h, values, ticks, put),
+        Chart::Function { .. } => unreachable!("function charts use layered paint"),
         Chart::Donut(values) => ring(w, h, values, &COLORS, put),
         Chart::Gauge(value) => {
             let value = if value.is_finite() {
@@ -286,6 +375,12 @@ fn painter(chart: Chart) -> vexel::Paint {
     })
 }
 
+const BRAILLE_DOTS: [[u8; 2]; 4] = [[0, 3], [1, 4], [2, 5], [6, 7]];
+
+fn braille(mask: u8) -> char {
+    char::from_u32(0x2800 + u32::from(mask)).unwrap()
+}
+
 struct Raster {
     w: u16,
     h: u16,
@@ -302,12 +397,11 @@ impl Raster {
     }
 
     fn dot(&mut self, x: i32, y: i32, color: NamedColor) {
-        const DOTS: [[u8; 2]; 4] = [[0, 3], [1, 4], [2, 5], [6, 7]];
         if x < 0 || y < 0 || x >= i32::from(self.w) * 2 || y >= i32::from(self.h) * 4 {
             return;
         }
         let cell = &mut self.cells[y as usize / 4 * usize::from(self.w) + x as usize / 2];
-        cell.0 |= 1 << DOTS[y as usize % 4][x as usize % 2];
+        cell.0 |= 1 << BRAILLE_DOTS[y as usize % 4][x as usize % 2];
         cell.1 = color;
     }
 
@@ -332,12 +426,76 @@ impl Raster {
         }
     }
 
+    fn axes(&mut self, x: i32, y: i32) {
+        // A terminal cell has one foreground; only axis dots belong in axis cells.
+        let width = usize::from(self.w);
+        for row in self.cells.chunks_exact_mut(width) {
+            row[x as usize / 2].0 = 0;
+        }
+        let start = y as usize / 4 * width;
+        self.cells[start..start + width].fill((0, NamedColor::Muted));
+        let (right, bottom) = (i32::from(self.w) * 2 - 1, i32::from(self.h) * 4 - 1);
+        self.line((x, 0), (x, bottom), NamedColor::Muted);
+        self.line((0, y), (right, y), NamedColor::Muted);
+    }
+
+    fn paint_layers(
+        self,
+        axis_x: i32,
+        axis_y: i32,
+        curve: Rgb,
+        put: &mut dyn FnMut(u16, u16, Cell, Option<DotLayer>),
+    ) {
+        let vertical = BRAILLE_DOTS
+            .iter()
+            .fold(0, |mask, row| mask | (1 << row[axis_x as usize % 2]));
+        let horizontal = BRAILLE_DOTS[axis_y as usize % 4]
+            .iter()
+            .fold(0, |mask, dot| mask | (1 << dot));
+        let width = usize::from(self.w);
+        for (i, (plot, _)) in self.cells.into_iter().enumerate() {
+            let (x, y) = (i % width, i / width);
+            let axes = if x == axis_x as usize / 2 {
+                vertical
+            } else {
+                0
+            } | if y == axis_y as usize / 4 {
+                horizontal
+            } else {
+                0
+            };
+            if axes == 0 && plot == 0 {
+                continue;
+            }
+            let (cell, layer) = if axes == 0 {
+                (
+                    Cell {
+                        ch: braille(plot),
+                        fg: Color::Rgb(curve),
+                        ..Cell::default()
+                    },
+                    None,
+                )
+            } else {
+                let extra = plot & !axes;
+                (
+                    colored(braille(axes), NamedColor::Muted),
+                    (extra != 0).then_some(DotLayer {
+                        mask: extra,
+                        color: curve,
+                    }),
+                )
+            };
+            put(x as u16, y as u16, cell, layer);
+        }
+    }
+
     fn paint(self, put: &mut dyn FnMut(u16, u16, Cell)) {
         for (index, (mask, color)) in self.cells.into_iter().enumerate() {
             if mask == 0 {
                 continue;
             }
-            let ch = char::from_u32(0x2800 + u32::from(mask)).unwrap();
+            let ch = braille(mask);
             let w = usize::from(self.w);
             put((index % w) as u16, (index / w) as u16, colored(ch, color));
         }
@@ -378,16 +536,15 @@ fn cartesian(
         .filter(|(x, y)| x.is_finite() && y.is_finite());
     let xs = limits(points.clone().map(|point| point.0));
     let ys = limits(points.clone().map(|point| point.1));
+    let left = u16::from(w > 1);
+    let plot_h = h - u16::from(h > 1);
     let mut raster = Raster::new(w, h);
-    let (right, bottom) = (i32::from(w) * 2 - 1, i32::from(h) * 4 - 1);
-    let axis = NamedColor::Muted;
-    raster.line((0, 0), (0, bottom), axis);
-    raster.line((0, bottom), (right, bottom), axis);
+    let (right, bottom) = (i32::from(w - left) * 2 - 1, i32::from(plot_h) * 4 - 1);
     let mut previous = None;
     for (x, y) in points {
         let point = (
-            1 + (unit(x, xs) * f64::from(right - 1)).round() as i32,
-            ((1.0 - unit(y, ys)) * f64::from(bottom - 1)).round() as i32,
+            i32::from(left) * 2 + (unit(x, xs) * f64::from(right)).round() as i32,
+            ((1.0 - unit(y, ys)) * f64::from(bottom)).round() as i32,
         );
         match previous {
             Some(start) if connected => raster.line(start, point, COLORS[0]),
@@ -395,38 +552,195 @@ fn cartesian(
         }
         previous = Some(point);
     }
+    raster.axes(0, i32::from(h) * 4 - 1);
     raster.paint(put);
 }
 
-fn bars(w: u16, h: u16, values: &[f64], put: &mut dyn FnMut(u16, u16, Cell)) {
+fn function_plot(
+    w: u16,
+    h: u16,
+    expression: &Expression,
+    x: (f64, f64),
+    y: Option<(f64, f64)>,
+    curve: Rgb,
+    put: &mut dyn FnMut(u16, u16, Cell, Option<DotLayer>),
+) {
+    if !x.0.is_finite() || !x.1.is_finite() || x.0 >= x.1 {
+        return;
+    }
+    let sample = |t: f64| expression.at(x.0 * (1.0 - t) + x.1 * t);
+    let coarse = i32::from(w) * 2 - 1;
+    let y = y.unwrap_or_else(|| {
+        limits(
+            (0..=coarse)
+                .map(|i| sample(f64::from(i) / f64::from(coarse)))
+                .filter(|v| v.is_finite()),
+        )
+    });
+    let finite_y = y.0.is_finite() && y.1.is_finite() && y.0 <= y.1;
+    let y_labels = [axis_label(y.0), axis_label(y.1)];
+    let gutter = (y_labels[0].len().max(y_labels[1].len()) + 1) as u16;
+    let left = if finite_y && h >= 3 && w.saturating_sub(gutter) >= 8 {
+        gutter
+    } else {
+        0
+    };
+    let x_labels = [axis_label(x.0), axis_label(x.1)];
+    let has_bottom_labels = h >= 3 && usize::from(w - left) > x_labels[0].len() + x_labels[1].len();
+    let (plot_w, plot_h) = (w - left, h - u16::from(has_bottom_labels));
+    let (right, bottom) = (i32::from(plot_w) * 2 - 1, i32::from(plot_h) * 4 - 1);
+    let to_row = |value| ((1.0 - unit(value, y)) * f64::from(bottom)).round() as i32;
+    let in_range = |value: f64| value.is_finite() && value >= y.0 && value <= y.1;
+    let mut raster = Raster::new(plot_w, plot_h);
+    let mut previous = None;
+    for i in 0..=right {
+        let value = sample(f64::from(i) / f64::from(right));
+        if !in_range(value) {
+            previous = None;
+            continue;
+        }
+        let point = (i, to_row(value));
+        raster.dot(point.0, point.1, COLORS[0]);
+        if let Some(start) = previous {
+            let middle = sample((f64::from(i) - 0.5) / f64::from(right));
+            if in_range(middle) {
+                raster.line(start, point, COLORS[0]);
+            }
+        }
+        previous = Some(point);
+    }
+    let axis_x = (unit(0.0, x) * f64::from(right)).round() as i32;
+    let axis_y = if finite_y { to_row(0.0) } else { bottom };
+    raster.paint_layers(axis_x, axis_y, curve, &mut |x, y, cell, layer| {
+        put(x + left, y, cell, layer)
+    });
+    let put = &mut |x, y, cell| put(x, y, cell, None);
+    let muted = NamedColor::Muted;
+    if left != 0 {
+        caption(&y_labels[1], 0, 0, left - 1, muted, put);
+        caption(&y_labels[0], 0, plot_h - 1, left - 1, muted, put);
+    }
+    if has_bottom_labels {
+        caption(&x_labels[0], left, plot_h, w, muted, put);
+        caption(
+            &x_labels[1],
+            w - x_labels[1].len() as u16,
+            plot_h,
+            w,
+            muted,
+            put,
+        );
+    }
+}
+
+fn bars(w: u16, h: u16, values: &[f64], ticks: &[f64], put: &mut dyn FnMut(u16, u16, Cell)) {
     const BLOCKS: [char; 9] = [' ', '▁', '▂', '▃', '▄', '▅', '▆', '▇', '█'];
+    if values.is_empty() {
+        return;
+    }
     let max = values
         .iter()
+        .chain(ticks)
         .copied()
         .filter(|v| v.is_finite())
         .fold(0.0, f64::max);
-    if values.is_empty() || max == 0.0 {
-        return;
-    }
-    for x in 0..w {
-        let count = values.len();
-        let start = usize::from(x) * count / usize::from(w);
-        let end = (usize::from(x + 1) * count / usize::from(w)).max(start + 1);
-        let value = values[start..end].iter().copied().fold(0.0, f64::max);
-        if count <= usize::from(w) / 2
-            && x + 1 < w
-            && usize::from(x + 1) * count / usize::from(w) != start
-        {
-            continue;
-        }
-        let mut eighths = (value / max * f64::from(h) * 8.0).round() as usize;
-        for y in (0..h).rev() {
+    let labels: Vec<_> = ticks
+        .iter()
+        .copied()
+        .filter(|v| v.is_finite() && *v >= 0.0)
+        .map(|tick| (tick, axis_label(tick)))
+        .collect();
+    let label_width = labels
+        .iter()
+        .map(|(_, label)| label.len())
+        .max()
+        .unwrap_or(0) as u16;
+    let axis = if w > label_width.saturating_add(3) && h >= 3 {
+        Some(label_width)
+    } else {
+        None
+    };
+    let left = axis.map_or(0, |col| col + 1);
+    let height = if axis.is_some() {
+        h - 2
+    } else {
+        h.saturating_sub(1)
+    };
+    let bottom = if axis.is_some() { h - 1 } else { height };
+    let width = usize::from(w - left);
+    let bins = values.len().min(width);
+    for bin in 0..bins {
+        let a = bin * values.len() / bins;
+        let b = (bin + 1) * values.len() / bins;
+        let value = values[a..b].iter().copied().fold(0.0, f64::max);
+        let x = left + (bin * width / bins) as u16;
+        let end = left + ((bin + 1) * width / bins) as u16;
+        let stop = if end - x >= 3 { end - 1 } else { end };
+        let mut eighths = if max == 0.0 {
+            0
+        } else {
+            (value / max * f64::from(height) * 8.0).round() as usize
+        };
+        for row in (0..height).rev() {
             if eighths == 0 {
                 break;
             }
-            put(x, y, colored(BLOCKS[eighths.min(8)], COLORS[0]));
+            for col in x..stop {
+                put(col, row, colored(BLOCKS[eighths.min(8)], COLORS[0]));
+            }
             eighths = eighths.saturating_sub(8);
         }
+        let label = axis_label(value);
+        let size = label.len() as u16;
+        if bottom < h && size <= end - x {
+            caption(
+                &label,
+                x + (stop - x).saturating_sub(size) / 2,
+                bottom,
+                end,
+                NamedColor::Text,
+                put,
+            );
+        }
+    }
+    if let Some(col) = axis {
+        let muted = NamedColor::Muted;
+        for row in 0..height {
+            put(col, row, colored('│', muted));
+        }
+        put(col, height, colored('└', muted));
+        for x in left..w {
+            put(x, height, colored('─', muted));
+        }
+        let mut last = None;
+        for (tick, label) in labels {
+            let row = if max == 0.0 {
+                height
+            } else {
+                height - (tick / max * f64::from(height)).round() as u16
+            };
+            if last == Some(row) {
+                continue;
+            }
+            last = Some(row);
+            caption(&label, col - label.len() as u16, row, col, muted, put);
+            put(
+                col,
+                row,
+                colored(if row == height { '└' } else { '┤' }, muted),
+            );
+        }
+    }
+}
+
+fn axis_label(value: f64) -> String {
+    if value != 0.0 && (value.abs() >= 1e6 || value.abs() < 0.01) {
+        format!("{value:.1e}")
+    } else {
+        format!("{value:.2}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_owned()
     }
 }
 

@@ -44,22 +44,12 @@ fn build_widget_gallery(app: &mut AppState) {
         ),
         (
             "gen_dashboard",
-            "Интерактивные графики",
+            "Показатели",
             4,
-            &[gen_widgets::DASHBOARD][..],
+            &[gen_widgets::DASHBOARD, gen_widgets::BUDGET][..],
         ),
-        (
-            "gen_charts",
-            "Статические графики",
-            3,
-            &[gen_widgets::CHARTS][..],
-        ),
-        (
-            "gen_diagrams",
-            "Схемы и расписание",
-            3,
-            &[gen_widgets::DIAGRAMS][..],
-        ),
+        ("gen_charts", "Графики X и Y", 3, &[gen_widgets::CHARTS][..]),
+        ("gen_diagrams", "Схемы", 3, &[gen_widgets::DIAGRAMS][..]),
     ] {
         app.cursor = 0;
         let header_id = if id == "gen_widgets" {

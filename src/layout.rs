@@ -129,7 +129,7 @@ pub fn measure(el: &Element, avail_w: u16, avail_h: u16) -> (u16, u16) {
         None => match &el.data {
             // список без высоты = по числу элементов
             ElementData::ListData { items, .. } => items.len().min(usize::from(avail_h)) as u16,
-            ElementData::PairData { .. } | ElementData::CanvasData(_) => 1u16
+            ElementData::PairData { .. } | ElementData::CanvasData(_) | ElementData::LayeredCanvasData(_) => 1u16
                 .saturating_add(content_inset(el).saturating_mul(2))
                 .min(avail_h),
             ElementData::RichTextData(text) => text_height(el, &text.text, w).min(avail_h),
@@ -257,7 +257,7 @@ fn flow_size(app: &AppState, el: &Element, width: u16, height: Option<u16>) -> (
         ElementData::GridData { .. } => grid_flow(app, el, inner_w).map_or(0, |grid| grid.height),
         ElementData::InputData { .. } => return (w, h.max(1u16.saturating_add(inset))),
         ElementData::ButtonData { .. } => 1,
-        ElementData::CanvasData(_) | ElementData::ListData { .. } | ElementData::PairData { .. } | ElementData::RichTextData(_) => return (w, h),
+        ElementData::CanvasData(_) | ElementData::LayeredCanvasData(_) | ElementData::ListData { .. } | ElementData::PairData { .. } | ElementData::RichTextData(_) => return (w, h),
     };
     (w, content_height.saturating_add(inset))
 }

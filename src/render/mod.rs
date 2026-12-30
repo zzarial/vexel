@@ -15,6 +15,7 @@ use crossterm::{
 
 mod buffer;
 mod draw;
+mod dot_layer;
 #[cfg(test)]
 #[path = "../../tests/render_core/mod.rs"]
 mod core_tests;
@@ -23,6 +24,8 @@ mod core_tests;
 mod scroll_tests;
 
 pub use buffer::{diff, Buffer, Cell};
+pub use dot_layer::DotLayer;
+use dot_layer::{DotImages, DotLayers};
 
 use buffer::{changed_cells, COVER};
 use draw::{draw_element, modal_font_available};
@@ -31,6 +34,7 @@ use draw::{draw_element, modal_font_available};
 pub struct Renderer {
     back: Buffer,
     front: Buffer,
+    dots: DotLayers,
     layout: Layout,
     terminal: Option<TerminalSession>,
     modal_font: bool,
@@ -46,7 +50,7 @@ impl Default for Renderer {
 
 impl Renderer {
     pub fn new() -> Self {
-        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), layout: Layout::default(), terminal: None, modal_font: false, last_theme: None }
+        Self { back: Buffer::new(0, 0), front: Buffer::new(0, 0), dots: DotLayers::new(), layout: Layout::default(), terminal: None, modal_font: false, last_theme: None }
     }
 
     pub(crate) fn with_terminal_input() -> io::Result<Self> {
@@ -63,7 +67,8 @@ impl Renderer {
         let (trm_w, trm_h) = terminal::size()?;
         let theme = &app.theme;
         //ресайз терминала. буферы несовместимы, полный сброс
-        if self.back.width != trm_w || self.back.height != trm_h {
+        let resized = self.back.width != trm_w || self.back.height != trm_h;
+        if resized {
             stdout.execute(Clear(ClearType::All))?;
             self.back = Buffer::new(trm_w, trm_h);
             self.front = Buffer::new(trm_w, trm_h);
@@ -71,7 +76,8 @@ impl Renderer {
 
         // тема сменилась (любое поле, включая палитру): полный сброс —
         // чистый терминал + пустой back, чтобы diff перекрасил ВСЁ
-        if self.last_theme.as_ref() != Some(theme) {
+        let theme_changed = self.last_theme.as_ref() != Some(theme);
+        if theme_changed {
             stdout.execute(Clear(ClearType::All))?;
             self.back = Buffer::new(trm_w, trm_h);
             // и синхронизируем ФОН САМОГО ТЕРМИНАЛА (OSC 11): его паддинги
@@ -95,6 +101,9 @@ impl Renderer {
 
         //1 заполняем фронт буфер (без stdout)
         self.draw_frame(app, trm_w, trm_h);
+        if let Some(terminal) = &mut self.terminal {
+            terminal.dot_images.invalidate_foot(&mut self.back, &self.front, &self.dots);
+        }
 
         //2 сравнение буферов, в stdout уезжает только разница
         // кэш цветов: слать SGR только при смене; Attribute::Reset сбрасывает и цвета
@@ -149,6 +158,9 @@ impl Renderer {
         if last_attrs != default_attrs {
             stdout.queue(SetAttribute(Attribute::Reset))?;
         }
+        if let Some(terminal) = &mut self.terminal {
+            terminal.dot_images.update(&mut stdout, &self.dots, resized || theme_changed)?;
+        }
         stdout.flush()?;
 
         //3 свап: фронт становится бек буфером
@@ -182,13 +194,14 @@ impl Renderer {
         if self.front.width != w || self.front.height != h {
             self.front = Buffer::new(w, h);
         }
+        self.dots.clear();
         self.front.cells.fill(Cell { bg: Some(app.theme.background), ..Default::default() });
         self.layout = layout_frame(app, w, h);
         for (&index, offset) in &app.scroll_offsets {
             offset.set(offset.get().clamp(0, self.max_scroll(index)));
         }
         for &index in &self.layout.paint_order {
-            draw_element(&mut self.front, self.layout.placements[index], app, &app.elements[index], self.modal_font);
+            draw_element(&mut self.front, &mut self.dots, self.layout.placements[index], app, &app.elements[index], self.modal_font);
         }
         &self.front
     }
@@ -207,6 +220,7 @@ impl Renderer {
 struct TerminalSession {
     raw_mode_enabled_here: bool,
     input_modes: bool,
+    dot_images: DotImages,
 }
 
 impl TerminalSession {
@@ -217,7 +231,7 @@ impl TerminalSession {
         }
 
         // Set up cleanup before writing anything to the terminal.
-        let session = Self { raw_mode_enabled_here, input_modes };
+        let session = Self { raw_mode_enabled_here, input_modes, dot_images: DotImages::new() };
         let mut stdout = io::stdout();
         stdout.execute(Hide)?;
         if input_modes {
@@ -231,6 +245,7 @@ impl TerminalSession {
 impl Drop for TerminalSession {
     fn drop(&mut self) {
         let mut stdout = io::stdout();
+        let _ = self.dot_images.clear(&mut stdout);
         if self.input_modes {
             let _ = stdout.execute(DisableBracketedPaste);
             let _ = stdout.execute(DisableMouseCapture);

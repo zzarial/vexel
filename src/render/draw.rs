@@ -4,6 +4,7 @@ use crate::layout::{content_inset, Geometry, Placement, Rect};
 use crate::text::{caret_cell, char_width, col_of, str_width};
 use crate::style::{Color, NamedColor, Theme};
 use super::buffer::{Buffer, Cell};
+use super::dot_layer::{DotLayer, DotLayers};
 
 pub(super) fn modal_font_available() -> bool {
     use crate::icons::{Icon, IconPack, font_has_glyph};
@@ -17,6 +18,7 @@ pub(super) fn modal_font_available() -> bool {
 
 struct Surface<'a> {
     buffer: &'a mut Buffer,
+    dots: &'a mut DotLayers,
     area: Geometry,
     visible: Geometry,
     modal: bool,
@@ -25,18 +27,29 @@ struct Surface<'a> {
 
 impl Surface<'_> {
     fn set(&mut self, x: u16, y: u16, cell: Cell) {
+        self.set_layer(x, y, cell, None);
+    }
+
+    fn set_layer(&mut self, x: u16, y: u16, cell: Cell, layer: Option<DotLayer>) {
         let x = self.area.x.saturating_add(x);
         let y = self.area.y + i64::from(y);
         let Ok(y) = u16::try_from(y) else { return };
         // широкий чар занимает две колонки: обе должны лежать в видимой области
         if char_width(cell.ch) == 2 {
             if self.visible.contains(x, y) && self.visible.contains(x.saturating_add(1), y) {
+                self.dots.remove(&(x, y));
+                self.dots.remove(&(x.saturating_add(1), y));
                 self.buffer.set(x, y, cell);
             }
             return;
         }
         if self.visible.contains(x, y) {
             self.buffer.set(x, y, cell);
+            if let Some(layer) = layer.filter(|layer| layer.mask != 0) {
+                self.dots.insert((x, y), layer);
+            } else if !self.dots.is_empty() {
+                self.dots.remove(&(x, y));
+            }
         }
     }
 
@@ -49,9 +62,9 @@ impl Surface<'_> {
     }
 }
 
-pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppState, el: &Element, modal_font: bool) {
+pub(super) fn draw_element(buffer: &mut Buffer, dots: &mut DotLayers, placement: Placement, app: &AppState, el: &Element, modal_font: bool) {
     let mut surface = Surface {
-        buffer, area: placement.area, visible: placement.visible,
+        buffer, dots, area: placement.area, visible: placement.visible,
         modal_font,
         modal: app.overlay == Some(el.index) && matches!(&el.data, ElementData::BoxData { .. }),
     };
@@ -59,18 +72,23 @@ pub(super) fn draw_element(buffer: &mut Buffer, placement: Placement, app: &AppS
     let r = Rect { x: 0, y: 0, w: placement.area.w, h: placement.area.h, index: el.index };
     match &el.data {
         ElementData::LabelData(_) => draw_label(buf, el, r, &app.theme),
-        ElementData::CanvasData(paint) => {
+        data @ (ElementData::CanvasData(_) | ElementData::LayeredCanvasData(_)) => {
             draw_box_sized(buf, el, 0, 0, r.w, r.h, &app.theme);
             let inset = content_inset(el);
             let padding = inset.saturating_mul(2);
             let (w, h) = (r.w.saturating_sub(padding), r.h.saturating_sub(padding));
             if w != 0 && h != 0 {
-                paint(w, h, &mut |x, y, cell: Cell| {
+                let mut put = |x: u16, y: u16, cell: Cell, layer| {
                     let width = char_width(cell.ch);
                     if width != 0 && y < h && usize::from(x) + width <= usize::from(w) {
-                        buf.set(x + inset, y + inset, cell);
+                        buf.set_layer(x + inset, y + inset, cell, layer);
                     }
-                });
+                };
+                match data {
+                    ElementData::CanvasData(paint) => paint(w, h, &mut |x, y, cell| put(x, y, cell, None)),
+                    ElementData::LayeredCanvasData(paint) => paint(w, h, &app.theme, &mut put),
+                    _ => unreachable!(),
+                }
             }
         }
         ElementData::PairData { label, value } => draw_pair(buf, el, r, &app.theme, label, value),

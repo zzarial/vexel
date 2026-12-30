@@ -14,6 +14,7 @@ pub use callbacks::tick;
 pub(crate) use callbacks::{call_on_change, call_on_select};
 pub use mouse::close_overlay;
 pub use selection::{copy_to_clipboard, delete_selection};
+pub(crate) use selection::b64;
 
 #[derive(Clone, PartialEq)]
 pub enum Event {
