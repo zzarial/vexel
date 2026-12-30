@@ -162,10 +162,10 @@ fn todo_updates_progress_when_a_visible_item_is_clicked() {
     renderer.draw_frame(&app, 30, 15);
     let rows = screen_rows(&renderer, 30);
     assert!(rows.iter().any(|row| row.contains("2 из 3")));
-    assert!(rows.iter().any(|row| row.contains("☐ Тесты")));
+    assert!(rows.iter().any(|row| row.contains("× Тесты")));
     let checkbox = renderer.rect_of(app.find_id("plan.item2").unwrap()).unwrap();
     let mark = usize::from(checkbox.y) * 30 + usize::from(checkbox.x);
-    assert!(renderer.prepared_frame().cells[mark].fg == Color::Named(NamedColor::Accent));
+    assert!(renderer.prepared_frame().cells[mark].fg == Color::Named(NamedColor::Danger));
     dispatch(Event::MouseDown { x: checkbox.x, y: checkbox.y }, &mut app, &renderer);
     dispatch(Event::MouseUp { x: checkbox.x, y: checkbox.y }, &mut app, &renderer);
     renderer.draw_frame(&app, 30, 15);

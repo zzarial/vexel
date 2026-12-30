@@ -129,8 +129,8 @@ pub fn checkbox_element(
 
 fn toggle_content(label: &str, checked: bool, todo: bool) -> ElementData {
     if todo {
-        let mark = if checked { "✓" } else { "☐" };
-        let color = if checked { NamedColor::Success } else { NamedColor::Accent };
+        let mark = if checked { "✓" } else { "×" };
+        let color = if checked { NamedColor::Success } else { NamedColor::Danger };
         ElementData::RichTextData(RichText {
             text: format!("{mark} {label}"),
             spans: vec![TextSpan {
